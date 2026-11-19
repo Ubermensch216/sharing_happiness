@@ -1,0 +1,4597 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>복지 자원 연계 자동화 프로그램 (CRUD 완전판)</title>
+  <!-- 오프라인 전용: 외부 CDN 사용 금지 -->
+  <style>
+    /* PC 최적화 CSS 변수 - 다크 테마 (기본) */
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --surface: #334155;
+      --muted: #94a3b8;
+      --text: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --primary: #3b82f6;
+      --accent: #22c55e;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --border: #475569;
+      --shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.25);
+      --shadow-lg: 0 20px 40px -12px rgba(0, 0, 0, 0.4);
+      --radius: 8px;
+      --radius-lg: 12px;
+    }
+
+    /* 라이트 테마 */
+    :root[data-theme="light"] {
+      --bg: #ffffff;
+      --card: #f8fafc;
+      --surface: #e2e8f0;
+      --muted: #64748b;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --primary: #3b82f6;
+      --accent: #22c55e;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --border: #d1d5db;
+      --shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+      --shadow-lg: 0 20px 40px -12px rgba(0, 0, 0, 0.15);
+      --radius: 8px;
+      --radius-lg: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Malgun Gothic', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans KR', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    /* PC 레이아웃 최적화 */
+    .app {
+      display: grid;
+      grid-template-areas:
+        "header header"
+        "sidebar main"
+        "sidebar footer";
+      grid-template-columns: 280px 1fr;
+      grid-template-rows: auto 1fr auto;
+      height: 100vh;
+      max-width: none;
+      padding: 0;
+    }
+
+    /* 상단 헤더 */
+    header {
+      grid-area: header;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 24px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      z-index: 100;
+    }
+
+    .brand {
+      font-weight: 700;
+      font-size: 18px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-icon {
+      font-size: 24px;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    /* 사이드바 네비게이션 */
+    .sidebar {
+      grid-area: sidebar;
+      background: var(--card);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 24px 0;
+      box-shadow: var(--shadow);
+    }
+
+    .nav-menu {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      flex: 1;
+    }
+
+    .nav-item {
+      margin: 4px 16px;
+    }
+
+    .nav-link {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      color: var(--text-secondary);
+      text-decoration: none;
+      border-radius: var(--radius);
+      font-weight: 500;
+      transition: all 0.2s ease;
+      cursor: pointer;
+      border: none;
+      background: none;
+      width: 100%;
+      font-size: 14px;
+    }
+
+    .nav-link:hover {
+      background: var(--surface);
+      color: var(--text);
+      transform: translateX(4px);
+    }
+
+    .nav-link.active {
+      background: var(--primary);
+      color: white;
+      box-shadow: var(--shadow);
+    }
+
+    .nav-icon {
+      font-size: 18px;
+      width: 20px;
+      text-align: center;
+    }
+
+    /* 메인 컨텐츠 */
+    .main {
+      grid-area: main;
+      padding: 24px;
+      overflow-y: auto;
+      background: var(--bg);
+    }
+
+    /* 컨트롤 개선 */
+    .btn {
+      padding: 10px 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      font-weight: 500;
+      font-size: 14px;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--border);
+      transform: translateY(-1px);
+      box-shadow: var(--shadow);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: white;
+    }
+
+    .btn.primary:hover:not(:disabled) {
+      background: #2563eb;
+    }
+
+    .btn.danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: white;
+    }
+
+    .btn.warn {
+      background: var(--warn);
+      border-color: var(--warn);
+      color: white;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    /* 카드 컴포넌트 */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-title {
+      font-size: 20px;
+      font-weight: 600;
+      margin: 0;
+      color: var(--text);
+    }
+
+    /* PC 최적화 그리드 레이아웃 */
+    .grid {
+      display: grid;
+      gap: 20px;
+    }
+
+    .grid-2 { grid-template-columns: 1fr 1fr; }
+    .grid-3 { grid-template-columns: 1fr 1fr 1fr; }
+    .grid-4 { grid-template-columns: 1fr 1fr 1fr 1fr; }
+
+    /* KPI 카드 */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      text-align: center;
+      box-shadow: var(--shadow);
+      transition: transform 0.2s ease;
+    }
+
+    .kpi-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-lg);
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+    }
+
+    .kpi-value {
+      font-size: 32px;
+      font-weight: 800;
+      color: var(--text);
+      margin: 0;
+    }
+
+    /* 향상된 폼 컨트롤 */
+    .form-row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+
+    .form-label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    input, select, textarea {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      font-size: 14px;
+      transition: all 0.2s ease;
+      width: 100%;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+      transform: translateY(-1px);
+    }
+
+    /* PC 최적화 테이블 */
+    .table-container {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+
+    .table-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .table-filters {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex: 1;
+    }
+
+    .table-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      padding: 12px 16px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      user-select: none;
+    }
+
+    tr:hover td {
+      background: rgba(59, 130, 246, 0.05);
+    }
+
+    td {
+      color: var(--text-secondary);
+    }
+
+    .table-cell-actions {
+      display: flex;
+      gap: 4px;
+    }
+
+    .btn-icon {
+      padding: 6px;
+      min-width: auto;
+      border-radius: 4px;
+    }
+
+    /* 모달 */
+    .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .modal {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      max-width: 600px;
+      width: 90vw;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: var(--shadow-lg);
+      animation: modalSlideIn 0.3s ease;
+    }
+
+    .modal-header {
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .modal-title {
+      font-size: 18px;
+      font-weight: 600;
+      margin: 0;
+    }
+
+    .modal-close {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 24px;
+      cursor: pointer;
+      padding: 4px;
+    }
+
+    .modal-close:hover {
+      color: var(--text);
+    }
+
+    .modal-body {
+      padding: 24px;
+    }
+
+    .modal-footer {
+      padding: 16px 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes modalSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(-20px) scale(0.95);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    /* 토스트 알림 */
+    .toast-container {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 2000;
+    }
+
+    .toast {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      margin-bottom: 8px;
+      box-shadow: var(--shadow-lg);
+      animation: toastSlideIn 0.3s ease;
+      max-width: 400px;
+    }
+
+    .toast.success { border-left: 4px solid var(--accent); }
+    .toast.error { border-left: 4px solid var(--danger); }
+    .toast.warning { border-left: 4px solid var(--warn); }
+
+    @keyframes toastSlideIn {
+      from {
+        opacity: 0;
+        transform: translateX(100%);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    @keyframes toastSlideOut {
+      from {
+        opacity: 1;
+        transform: translateX(0);
+      }
+      to {
+        opacity: 0;
+        transform: translateX(100%);
+      }
+    }
+
+    /* 향상된 드래그 앤 드롭 */
+    .dnd-zone {
+      background: var(--card);
+      border: 2px dashed var(--border);
+      border-radius: var(--radius-lg);
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--muted);
+      transition: all 0.3s ease;
+      cursor: pointer;
+      margin-bottom: 20px;
+    }
+
+    .dnd-zone:hover, .dnd-zone.drag-over {
+      border-color: var(--primary);
+      background: rgba(59, 130, 246, 0.05);
+      color: var(--primary);
+      transform: scale(1.02);
+    }
+
+    .dnd-zone.drag-over {
+      box-shadow: var(--shadow-lg);
+    }
+
+    .dnd-content {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .dnd-icon {
+      font-size: 48px;
+      opacity: 0.5;
+    }
+
+    .dnd-text {
+      font-size: 16px;
+      font-weight: 500;
+    }
+
+    .dnd-hint {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* 유틸리티 클래스 */
+    .hidden { display: none !important; }
+    .flex { display: flex; }
+    .items-center { align-items: center; }
+    .justify-between { justify-content: space-between; }
+    .gap-2 { gap: 8px; }
+    .gap-3 { gap: 12px; }
+    .gap-4 { gap: 16px; }
+    .text-sm { font-size: 12px; }
+    .text-lg { font-size: 16px; }
+    .font-bold { font-weight: 600; }
+    .opacity-50 { opacity: 0.5; }
+
+    /* 점수 배지 */
+    .score-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 8px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--primary);
+      color: white;
+    }
+
+    /* PC용 스크롤바 스타일링 */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: var(--surface);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 4px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--muted);
+    }
+
+    /* 설정 모달 스타일 */
+    .form-section {
+      margin-bottom: 24px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .form-section:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+    }
+
+    .form-section h3 {
+      color: var(--text);
+      margin: 0 0 16px 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .help-text {
+      display: block;
+      margin-top: 6px;
+      color: var(--text-secondary);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .form-group .btn {
+      margin-right: 8px;
+      margin-bottom: 8px;
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      font-size: 24px;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 0;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius);
+      transition: all 0.2s;
+    }
+
+    .close-btn:hover {
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    /* 테마 전환 예측 */
+    html {
+      transition: background-color 0.3s ease, color 0.3s ease;
+    }
+
+    * {
+      transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+    }
+
+    /* 키보드 접근성 */
+    .nav-link:focus,
+    .btn:focus,
+    input:focus,
+    select:focus {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    /* 키보드 단축키 표시 */
+    .kbd {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 2px 4px;
+      font-size: 10px;
+      font-family: monospace;
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    /* 로딩 상태 */
+    .loading {
+      position: relative;
+      pointer-events: none;
+      opacity: 0.6;
+    }
+
+    .loading::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 20px;
+      height: 20px;
+      margin: -10px 0 0 -10px;
+      border: 2px solid var(--primary);
+      border-radius: 50%;
+      border-top-color: transparent;
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    footer {
+      grid-area: footer;
+      padding: 16px 24px;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      text-align: center;
+    }
+
+    .footer-copyright {
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <span class="brand-icon">🏛️</span>
+        <span>복지 자원 연계 자동화 프로그램</span>
+        
+      </div>
+      <div class="header-actions">
+        <div class="text-sm opacity-50">오늘 <span id="today"></span></div>
+        <button class="btn" id="btnBackup" title="데이터 백업 (Ctrl+B)">
+          📁 백업
+        </button>
+        <label class="btn" for="restoreFile" title="데이터 복구 (Ctrl+R)">
+          📂 복구
+          <input id="restoreFile" type="file" accept="application/json" class="hidden" />
+        </label>
+        <button class="btn" id="btnTemplates" title="엑셀 템플릿 다운로드 (Ctrl+T)">
+          📊 템플릿
+        </button>
+        <button class="btn primary" id="btnSettings" title="설정 (Ctrl+,)">
+          ⚙️ 설정
+        </button>
+      </div>
+    </header>
+
+    <nav class="sidebar">
+      <ul class="nav-menu">
+        <li class="nav-item">
+          <button class="nav-link active" data-view="dashboard">
+            <span class="nav-icon">📊</span>
+            <span>대시보드</span>
+            <kbd class="kbd">1</kbd>
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link" data-view="beneficiaries">
+            <span class="nav-icon">👥</span>
+            <span>대상자 관리</span>
+            <kbd class="kbd">2</kbd>
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link" data-view="resources">
+            <span class="nav-icon">📦</span>
+            <span>자원 관리</span>
+            <kbd class="kbd">3</kbd>
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link" data-view="allocations">
+            <span class="nav-icon">📋</span>
+            <span>배부 현황</span>
+            <kbd class="kbd">4</kbd>
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link" data-view="matching">
+            <span class="nav-icon">🎯</span>
+            <span>자원 연계</span>
+            <kbd class="kbd">5</kbd>
+          </button>
+        </li>
+      </ul>
+    </nav>
+
+    <main class="main">
+      <!-- 대시보드 -->
+      <section id="view-dashboard">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">총 대상자</div>
+            <div class="kpi-value" id="kpiBene">-</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">잔여/총 자원</div>
+            <div class="kpi-value" id="kpiRes">-</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">당월 배부</div>
+            <div class="kpi-value" id="kpiAlloc">-</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">시스템 상태</div>
+            <div class="kpi-value" id="systemStatus">정상</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">파일 업로드</h2>
+            <div class="text-sm opacity-50">
+              지원 형식: .xlsx, .json | 최대 크기: 10MB
+            </div>
+          </div>
+
+          <div class="dnd-zone" id="dndGlobal">
+            <div class="dnd-content">
+              <div class="dnd-icon">📁</div>
+              <div class="dnd-text">Excel 파일을 여기로 드래그하세요</div>
+              <div class="dnd-hint">
+                또는 <button class="btn" id="fileSelectBtn">파일 선택</button>
+              </div>
+              <div class="text-sm opacity-50">
+                지원 시트: Beneficiaries, Resources, Allocations
+              </div>
+            </div>
+            <input id="fileGlobal" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="hidden" />
+          </div>
+
+          <div id="libStatus" class="text-sm opacity-50" style="margin-top: 16px;"></div>
+        </div>
+      </section>
+
+      <!-- 대상자 관리 -->
+      <section id="view-beneficiaries" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">대상자 관리</h2>
+            <button class="btn primary" onclick="openBeneficiaryModal()">
+              ➕ 새 대상자 추가
+            </button>
+          </div>
+
+          <div class="table-container">
+            <div class="table-toolbar">
+              <div class="table-filters">
+                <div class="form-group">
+                  <input id="beneSearch" placeholder="이름 또는 행정동 검색..." />
+                </div>
+                <select id="beneFilterProtection">
+                  <option value="">모든 보호구분</option>
+                  <option>기초수급</option>
+                  <option>차상위</option>
+                  <option>일반</option>
+                </select>
+                <select id="beneFilterSolved">
+                  <option value="">해결여부 전체</option>
+                  <option value="Y">해결됨</option>
+                  <option value="N">미해결</option>
+                </select>
+              </div>
+              <div class="table-actions">
+                <button class="btn" id="btnBeneImport">
+                  📁 가져오기
+                </button>
+                <button class="btn primary" id="btnBeneExport">
+                  📤 내보내기
+                </button>
+              </div>
+            </div>
+            <div style="overflow: auto; max-height: 600px;">
+              <table id="tblBene">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 자원 관리 -->
+      <section id="view-resources" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">자원 관리</h2>
+            <button class="btn primary" onclick="openResourceModal()">
+              ➕ 새 자원 추가
+            </button>
+          </div>
+
+          <div class="table-container">
+            <div class="table-toolbar">
+              <div class="table-filters">
+                <select id="resType">
+                  <option value="">모든 유형</option>
+                  <option value="MF">식사식품</option>
+                  <option value="HS">주거</option>
+                  <option value="CS">현금/상품권</option>
+                  <option value="ES">생필품</option>
+                  <option value="MD">의료</option>
+                  <option value="OS">기타서비스</option>
+                </select>
+                <select id="resCategory">
+                  <option value="">모든 분류</option>
+                </select>
+                <input id="resSearch" placeholder="기탁자 또는 자원 내용 검색..." />
+              </div>
+              <div class="table-actions">
+                <button class="btn" id="btnResImport">
+                  📁 가져오기
+                </button>
+                <button class="btn primary" id="btnResExport">
+                  📤 내보내기
+                </button>
+              </div>
+            </div>
+            <div style="overflow: auto; max-height: 600px;">
+              <table id="tblRes">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 배부 현황 -->
+      <section id="view-allocations" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">배부 현황</h2>
+            <button class="btn primary" onclick="openAllocationModal()">
+              ➕ 수동 배부 추가
+            </button>
+          </div>
+
+          <div class="table-container">
+            <div class="table-toolbar">
+              <div class="table-filters">
+                <input id="allocFilterMonth" placeholder="월 필터 (예: 2025-01)" />
+                <select id="allocFilterType">
+                  <option value="">모든 유형</option>
+                  <option value="MF">식사식품</option>
+                  <option value="HS">주거</option>
+                  <option value="CS">현금/상품권</option>
+                  <option value="ES">생필품</option>
+                  <option value="MD">의료</option>
+                  <option value="OS">기타서비스</option>
+                </select>
+                <input id="allocSearch" placeholder="성명 또는 기탁자 검색..." />
+              </div>
+              <div class="table-actions">
+                <button class="btn" id="btnAllocImport">
+                  📁 가져오기
+                </button>
+                <button class="btn primary" id="btnAllocExport">
+                  📤 내보내기
+                </button>
+              </div>
+            </div>
+            <div style="overflow: auto; max-height: 600px;">
+              <table id="tblAlloc">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 자원 연계 -->
+      <section id="view-matching" class="hidden">
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">자원 선택</h2>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">연계할 자원</label>
+              <select id="matchResSelect">
+                <option value="">자원을 선택하세요...</option>
+              </select>
+            </div>
+
+            <div class="btn-group" style="margin-top: 16px;">
+              <button class="btn primary" id="btnRecommend">
+                🎯 추천 계산
+              </button>
+              <button class="btn warn" id="btnFinalize" disabled>
+                ✅ 배정 확정
+              </button>
+            </div>
+
+            <div style="margin-top: 20px;">
+              <div class="flex justify-between items-center">
+                <span class="form-label">잔여 수량</span>
+                <span class="font-bold" id="remainQty">-</span>
+              </div>
+              <div class="flex justify-between items-center">
+                <span class="form-label">선택된 수</span>
+                <span class="font-bold" id="selectedCount">0</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">선택된 배정</h2>
+            </div>
+            <div style="overflow: auto; max-height: 400px;">
+              <table id="tblSelected">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top: 20px;">
+          <div class="card-header">
+            <h2 class="card-title">추천 대상자</h2>
+            <div id="recHelp" class="text-sm opacity-50">
+              자원을 선택한 뒤 "추천 계산"을 클릭하세요.
+            </div>
+          </div>
+          <div style="overflow: auto; max-height: 500px;">
+            <table id="tblRecs">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="footer-copyright">
+        &copy; 사하구 All Rights Reserved.
+      </div>
+    </footer>
+  </div>
+
+  <!-- 대상자 모달 -->
+  <div id="beneficiaryModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="beneficiaryModalTitle">새 대상자 추가</h3>
+        <button class="modal-close" onclick="closeBeneficiaryModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="beneficiaryForm">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">성명 *</label>
+              <input type="text" id="beneName" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">보호구분 *</label>
+              <select id="beneProtection" required>
+                <option value="">선택하세요</option>
+                <option value="기초수급">기초수급</option>
+                <option value="차상위">차상위</option>
+                <option value="일반">일반</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">행정동 *</label>
+              <input type="text" id="beneDistrict" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">요청유형 *</label>
+              <select id="beneRequestType" required>
+                <option value="">선택하세요</option>
+                <option value="MF">식사식품지원</option>
+                <option value="HS">주거관련지원</option>
+                <option value="CS">현금상품권지원</option>
+                <option value="ES">생필품지원</option>
+                <option value="MD">의료관련지원</option>
+                <option value="OS">기타서비스지원</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">요청월</label>
+              <input type="month" id="beneRequestMonth" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">요청일</label>
+              <input type="date" id="beneRequestDate" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">세부요청내용</label>
+            <textarea id="beneRequestDetail" rows="3"></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">해결여부</label>
+            <select id="beneSolved">
+              <option value="N">미해결</option>
+              <option value="Y">해결됨</option>
+            </select>
+          </div>
+          <input type="hidden" id="beneId" />
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="closeBeneficiaryModal()">취소</button>
+        <button type="button" class="btn primary" onclick="saveBeneficiary()">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 자원 모달 -->
+  <div id="resourceModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="resourceModalTitle">새 자원 추가</h3>
+        <button class="modal-close" onclick="closeResourceModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="resourceForm">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">기탁자 성명 *</label>
+              <input type="text" id="resDonorName" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">기탁자 연락처</label>
+              <input type="text" id="resDonorPhone" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">기탁자 주소</label>
+            <input type="text" id="resDonorAddr" />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">기탁월</label>
+              <input type="month" id="resDonateMonth" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">기탁일</label>
+              <input type="date" id="resDonateDate" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">자원 유형 *</label>
+              <select id="resType2" required onchange="updateResourceCategories()">
+                <option value="">선택하세요</option>
+                <option value="MF">식사식품지원</option>
+                <option value="HS">주거관련지원</option>
+                <option value="CS">현금상품권지원</option>
+                <option value="ES">생필품지원</option>
+                <option value="MD">의료관련지원</option>
+                <option value="OS">기타서비스지원</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">자원 분류</label>
+              <select id="resCategory2">
+                <option value="">선택하세요</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">자원 내용 *</label>
+            <input type="text" id="resDescription" required />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">단가 *</label>
+              <input type="number" id="resUnitPrice" min="0" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">수량 *</label>
+              <input type="number" id="resQuantity" min="1" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">총액</label>
+            <input type="number" id="resAmount" readonly />
+          </div>
+          <input type="hidden" id="resId" />
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="closeResourceModal()">취소</button>
+        <button type="button" class="btn primary" onclick="saveResource()">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 배부 모달 -->
+  <div id="allocationModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="allocationModalTitle">수동 배부 추가</h3>
+        <button class="modal-close" onclick="closeAllocationModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="allocationForm">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">배부월</label>
+              <input type="month" id="allocMonth" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">배부일</label>
+              <input type="date" id="allocDate" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">성명 *</label>
+              <input type="text" id="allocName" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">보호구분 *</label>
+              <select id="allocProtection" required>
+                <option value="">선택하세요</option>
+                <option value="기초수급">기초수급</option>
+                <option value="차상위">차상위</option>
+                <option value="일반">일반</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">행정동 *</label>
+              <input type="text" id="allocDistrict" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">자원 유형 *</label>
+              <select id="allocType" required>
+                <option value="">선택하세요</option>
+                <option value="MF">식사식품지원</option>
+                <option value="HS">주거관련지원</option>
+                <option value="CS">현금상품권지원</option>
+                <option value="ES">생필품지원</option>
+                <option value="MD">의료관련지원</option>
+                <option value="OS">기타서비스지원</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">자원 분류</label>
+              <input type="text" id="allocCategory" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">자원 내용 *</label>
+              <input type="text" id="allocDescription" required />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">단가 *</label>
+              <input type="number" id="allocUnitPrice" min="0" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">수량 *</label>
+              <input type="number" id="allocQuantity" min="1" required />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">총액</label>
+              <input type="number" id="allocAmount" readonly />
+            </div>
+            <div class="form-group">
+              <label class="form-label">기탁자 성명</label>
+              <input type="text" id="allocDonorName" />
+            </div>
+          </div>
+          <input type="hidden" id="allocId" />
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="closeAllocationModal()">취소</button>
+        <button type="button" class="btn primary" onclick="saveAllocation()">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 관리자 인증 모달 -->
+  <div id="adminAuthModal" class="modal-overlay hidden">
+    <div class="modal" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3 class="modal-title">관리자 인증</h3>
+        <button class="modal-close" onclick="closeAdminAuthModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">관리자 비밀번호</label>
+          <input type="password" id="adminPassword" placeholder="비밀번호를 입력하세요" onkeypress="if(event.key==='Enter') authenticateAdmin()" />
+        </div>
+        <div id="authError" class="text-sm" style="color: var(--danger); margin-top: 8px; display: none;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="closeAdminAuthModal()">취소</button>
+        <button type="button" class="btn primary" onclick="authenticateAdmin()">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 설정 모달 -->
+  <div class="modal-overlay hidden" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">시스템 설정</h3>
+        <button class="modal-close" onclick="closeSettingsModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-section">
+          <h3>관리자 비밀번호</h3>
+          <div class="form-group">
+            <label class="form-label">현재 비밀번호</label>
+            <input type="password" id="currentPassword" placeholder="현재 비밀번호" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">새 비밀번호</label>
+            <input type="password" id="newPassword" placeholder="새 비밀번호" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">새 비밀번호 확인</label>
+            <input type="password" id="confirmPassword" placeholder="새 비밀번호 확인" />
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn primary" onclick="changeAdminPassword()">비밀번호 변경</button>
+            <button type="button" class="btn warn" onclick="resetAdminPassword()">초기 비밀번호로 리셋</button>
+          </div>
+          <small class="help-text">초기 비밀번호: 0132</small>
+        </div>
+
+        <div class="form-section">
+          <h3>테마 설정</h3>
+          <div class="form-group">
+            <label class="form-label">테마 모드</label>
+            <select id="themeSelect">
+              <option value="dark">다크 모드</option>
+              <option value="light">라이트 모드</option>
+            </select>
+            <small class="help-text">인터페이스의 색상 모드를 선택합니다.</small>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3>추천 시스템 설정</h3>
+          <div class="form-group">
+            <label class="form-label">중복 방지 기간 (개월)</label>
+            <input type="number" id="cooldownMonths" min="1" max="12" value="3" />
+            <small class="help-text">동일 유형 자원을 다시 배부받기까지 대기 기간입니다.</small>
+          </div>
+          <div class="form-group">
+            <label class="form-label">월간 최대 배부 수</label>
+            <input type="number" id="maxMonthlyAllocations" min="1" max="10" value="2" />
+            <small class="help-text">한 명이 한 달에 받을 수 있는 최대 배부 수입니다.</small>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3>데이터 관리</h3>
+          <div class="form-group">
+            <button type="button" class="btn" onclick="exportAllData()">전체 데이터 내보내기</button>
+            <button type="button" class="btn warn" onclick="fixResourceData()">자원 데이터 수정</button>
+            <button type="button" class="btn warn" onclick="recalculateResourceAllocations()">자원 수량 재계산</button>
+            <button type="button" class="btn danger" onclick="confirmSystemReset()">시스템 초기화</button>
+            <small class="help-text">
+              • 자원 데이터 수정: 잘못된 자원 데이터(총수량 0, 타입 오류 등)를 자동으로 수정합니다.<br>
+              • 자원 수량 재계산: 자원의 배정수량을 배부 현황 기준으로 재계산합니다.<br>
+              • 시스템 초기화는 모든 데이터를 삭제합니다. 신중하게 수행하세요.
+            </small>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="closeSettingsModal()">취소</button>
+        <button type="button" class="btn primary" onclick="saveSettings()">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 컨테이너 -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- 로컬에 배치한 SheetJS -->
+  <script src="./assets/libs/xlsx.full.min.js"></script>
+
+  <script type="module">
+    /******************
+     * 상수 및 설정
+     ******************/
+    const VERSION = 'CRUD 완전판 v3.0.1 (resource-allocation fix)';
+    const CONFIG = {
+      MAX_MONTHLY_ALLOCATIONS: 2,
+      DEFAULT_COOLDOWN_MONTHS: 3,
+      TABLE_VIRTUAL_ROW_HEIGHT: 40,
+      DEBOUNCE_DELAY: 300,
+      MAX_FILE_SIZE: 10 * 1024 * 1024, // 10MB
+      TOAST_DURATION: 4000
+    };
+
+    const MESSAGES = {
+      UPLOAD_SUCCESS: '업로드 완료',
+      VALIDATION_ERROR: '입력값을 확인해주세요',
+      FILE_TOO_LARGE: '파일 크기가 너무 큽니다',
+      INVALID_FILE_TYPE: '지원하지 않는 파일 형식입니다',
+      DATABASE_ERROR: '데이터베이스 오류가 발생했습니다',
+      NETWORK_ERROR: '네트워크 오류가 발생했습니다'
+    };
+
+    /******************
+     * 유틸리티 함수
+     ******************/
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+    const todayStr = () => new Date().toISOString().slice(0, 10);
+    const ym = (d) => (d || todayStr()).slice(0, 7);
+
+    const toNum = (v) => (v == null || v === '') ? 0 : Number(String(v).replace(/[,\s]/g, ''));
+
+    function normalizeExcelDate(value) {
+      if (value == null || value === '') return '';
+      if (value instanceof Date && !isNaN(value.getTime())) {
+        return value.toISOString().slice(0, 10);
+      }
+      if (typeof value === 'number' && isFinite(value) && value > 20000 && value < 100000) {
+        const utcDays = Math.floor(value - 25569);
+        const date = new Date(utcDays * 86400 * 1000);
+        if (!isNaN(date.getTime())) {
+          return date.toISOString().slice(0, 10);
+        }
+      }
+      const str = String(value).trim().replace(/[./]/g, '-');
+      return str.length >= 10 ? str.slice(0, 10) : str;
+    }
+
+    const parseDate = (s) => normalizeExcelDate(s) || todayStr();
+
+    function monthsBetween(d1, d2) {
+      const a = new Date(parseDate(d1)), b = new Date(parseDate(d2));
+      return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+    }
+
+    // 디바운스 함수
+    function debounce(func, wait) {
+      let timeout;
+      return function executedFunction(...args) {
+        const later = () => {
+          clearTimeout(timeout);
+          func(...args);
+        };
+        clearTimeout(timeout);
+        timeout = setTimeout(later, wait);
+      };
+    }
+
+    // 입력값 정화 (XSS 방지) - 강화된 보안
+    function sanitizeInput(value) {
+      if (typeof value !== 'string') return value;
+      
+      // 포괄적 XSS 방지 및 HTML 엔티티 인코딩
+      return value
+        .replace(/[<>'"&]/g, (char) => {
+          const entities = {'<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '&': '&amp;'};
+          return entities[char];
+        })
+        .replace(/javascript:/gi, '') // javascript: 스키마 제거
+        .replace(/on\w+\s*=/gi, '') // 이벤트 핸들러 제거
+        .trim()
+        .slice(0, 1000); // 길이 제한
+    }
+
+    // 숫자 입력값 검증
+    function validateNumber(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
+      const num = toNum(value);
+      if (isNaN(num) || num < min || num > max) {
+        throw new Error(`유효하지 않은 숫자: ${value} (범위: ${min}-${max})`);
+      }
+      return num;
+    }
+
+    // 날짜 입력값 검증
+    function validateDate(value) {
+      const normalized = normalizeExcelDate(value);
+      if (!normalized) return todayStr();
+      const date = new Date(normalized);
+      if (isNaN(date.getTime())) {
+        throw new Error(`유효하지 않은 날짜: ${value}`);
+      }
+      return normalized.slice(0, 10);
+    }
+
+    // 이메일 검증
+    function validateEmail(value) {
+      if (!value) return '';
+      const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+      if (!emailRegex.test(value)) {
+        throw new Error(`유효하지 않은 이메일: ${value}`);
+      }
+      return sanitizeInput(value);
+    }
+
+    // 전화번호 검증
+    function validatePhone(value) {
+      if (value == null || value === '') return '';
+      const phoneRegex = /^[0-9-+\s()]{8,20}$/;
+      const cleaned = String(value).replace(/[^\d-+\s()]/g, '');
+      if (!phoneRegex.test(cleaned)) {
+        throw new Error(`유효하지 않은 전화번호: ${value}`);
+      }
+      return sanitizeInput(cleaned);
+    }
+
+    // 안전한 DOM 조작 헬퍼 함수들
+    function safeSetText(element, text) {
+      if (element) {
+        element.textContent = sanitizeInput(text);
+      }
+    }
+
+    function safeCreateOption(value, text) {
+      const option = document.createElement('option');
+      option.value = sanitizeInput(value);
+      option.textContent = sanitizeInput(text);
+      return option;
+    }
+
+    function safeClearAndAddOptions(select, options) {
+      // 기존 옵션 제거
+      while (select.firstChild) {
+        select.removeChild(select.firstChild);
+      }
+      
+      // 새 옵션 추가
+      options.forEach(opt => {
+        select.appendChild(safeCreateOption(opt.value, opt.text));
+      });
+    }
+
+    // 전역 에러 핸들러 추가
+    window.addEventListener('error', (event) => {
+      console.error('전역 에러:', event.error);
+      toast.error('예상치 못한 오류가 발생했습니다. 페이지를 새로고침해주세요.');
+    });
+
+    window.addEventListener('unhandledrejection', (event) => {
+      console.error('처리되지 않은 Promise 거부:', event.reason);
+      toast.error('데이터 처리 중 오류가 발생했습니다.');
+      event.preventDefault();
+    });
+
+    // 향상된 토스트 시스템
+    class ToastManager {
+      constructor() {
+        this.container = $('#toastContainer');
+      }
+
+      show(message, type = 'info', duration = CONFIG.TOAST_DURATION) {
+        const toast = document.createElement('div');
+        toast.className = `toast ${type}`;
+        toast.textContent = message;
+
+        this.container.appendChild(toast);
+
+        setTimeout(() => {
+          toast.style.animation = 'toastSlideOut 0.3s ease forwards';
+          setTimeout(() => {
+            if (toast.parentNode) {
+              toast.parentNode.removeChild(toast);
+            }
+          }, 300);
+        }, duration);
+      }
+
+      success(message) { this.show(message, 'success'); }
+      error(message) { this.show(message, 'error'); }
+      warning(message) { this.show(message, 'warning'); }
+    }
+
+    const toast = new ToastManager();
+
+    /******************
+     * 코드 테이블
+     ******************/
+    const CODES = {
+      types: {
+        MF: '식사식품지원',
+        HS: '주거관련지원',
+        CS: '현금상품권지원',
+        ES: '생필품지원',
+        MD: '의료관련지원',
+        OS: '기타서비스지원'
+      },
+      categories: {
+        MF: ['MF_RICE', 'MF_RAMEN', 'MF_KIMCHI', 'MF_GROCERY', 'MF_FOODMARKET', 'MF_ETC'],
+        HS: ['HS_REPAIR', 'HS_WALLPAPER', 'HS_FLOOR', 'HS_FUEL', 'HS_ETC'],
+        CS: ['CS_DONATION', 'CS_LIVING', 'CS_VOUCHER', 'CS_SCHOLAR', 'CS_ETC'],
+        ES: ['ES_APPLIANCE', 'ES_MEDICAL', 'ES_BEDDING', 'ES_STATIONERY', 'ES_ETC'],
+        MD: ['MD_BILL', 'MD_CHECKUP', 'MD_SUPPLY', 'MD_ETC'],
+        OS: ['OS_CULTURE', 'OS_HOUSEWORK', 'OS_JOB', 'OS_ETC']
+      }
+    };
+
+    function fillCategoryOptions(select, type) {
+      select.innerHTML = '<option value="">모든 분류</option>';
+      if (!type || !CODES.categories[type]) return;
+      CODES.categories[type].forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c;
+        select.appendChild(opt);
+      });
+    }
+
+    /******************
+     * IndexedDB 매니저
+     ******************/
+    class DatabaseManager {
+      constructor() {
+        this.db = null;
+        this.dbName = 'welfare_link';
+        this.version = 1;
+      }
+
+      async open() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open(this.dbName, this.version);
+
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            this.createStores(db);
+          };
+
+          req.onsuccess = () => {
+            this.db = req.result;
+            resolve(req.result);
+          };
+
+          req.onerror = () => {
+            reject(new Error('IndexedDB 연결 실패'));
+          };
+        });
+      }
+
+      createStores(db) {
+        // 대상자
+        const bene = db.createObjectStore('beneficiaries', {
+          keyPath: 'bene_id',
+          autoIncrement: true
+        });
+        bene.createIndex('by_name', 'name');
+        bene.createIndex('by_district', 'district');
+        bene.createIndex('by_req_month', 'request_month');
+        bene.createIndex('by_req_type', 'request_type');
+
+        // 자원
+        const res = db.createObjectStore('resources', {
+          keyPath: 'resource_id',
+          autoIncrement: true
+        });
+        res.createIndex('by_type', 'type');
+        res.createIndex('by_category', 'category');
+        res.createIndex('by_donate_month', 'donate_month');
+        res.createIndex('by_donor', 'donor_name');
+
+        // 배부
+        const alloc = db.createObjectStore('allocations', {
+          keyPath: 'alloc_id',
+          autoIncrement: true
+        });
+        alloc.createIndex('by_name', 'name');
+        alloc.createIndex('by_month', 'allocate_month');
+        alloc.createIndex('by_category', 'category');
+        alloc.createIndex('by_type', 'type');
+
+        // 기타
+        db.createObjectStore('donors', { keyPath: 'donor_id', autoIncrement: true });
+        db.createObjectStore('settings', { keyPath: 'key' });
+        db.createObjectStore('audit', { keyPath: 'log_id', autoIncrement: true });
+      }
+
+      tx(storeNames, mode = 'readonly') {
+        return this.db.transaction(storeNames, mode);
+      }
+
+      async put(store, value) {
+        return new Promise((resolve, reject) => {
+          const transaction = this.tx([store], 'readwrite');
+          const request = transaction.objectStore(store).put(value);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      }
+
+      async add(store, value) {
+        return new Promise((resolve, reject) => {
+          const transaction = this.tx([store], 'readwrite');
+          const request = transaction.objectStore(store).add(value);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      }
+
+      async getAll(store) {
+        return new Promise((resolve, reject) => {
+          const transaction = this.tx([store]);
+          const request = transaction.objectStore(store).getAll();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      }
+
+      async get(store, key) {
+        return new Promise((resolve, reject) => {
+          const transaction = this.tx([store]);
+          const request = transaction.objectStore(store).get(key);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      }
+
+      async delete(store, key) {
+        return new Promise((resolve, reject) => {
+          const transaction = this.tx([store], 'readwrite');
+          const request = transaction.objectStore(store).delete(key);
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+        });
+      }
+
+      async clear(store) {
+        return new Promise((resolve, reject) => {
+          const transaction = this.tx([store], 'readwrite');
+          const request = transaction.objectStore(store).clear();
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+        });
+      }
+    }
+
+    const db = new DatabaseManager();
+
+    /******************
+     * CRUD 매니저 클래스들
+     ******************/
+
+    // 대상자 CRUD
+    class BeneficiaryManager {
+      static async create(data, options = {}) {
+        try {
+          const beneficiary = {
+            name: sanitizeInput(data.name || ''),
+            protection_class: data.protection_class || '',
+            district: sanitizeInput(data.district || ''),
+            request_month: data.request_month || ym(),
+            request_date: parseDate(data.request_date || todayStr()),
+            request_type: data.request_type || '',
+            request_detail: sanitizeInput(data.request_detail || ''),
+            solved: data.solved || 'N',
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          };
+
+          const id = await db.add('beneficiaries', beneficiary);
+          if (!options.silent) {
+            toast.success('대상자가 등록되었습니다');
+          }
+          return id;
+        } catch (error) {
+          console.error('대상자 등록 실패:', error);
+          if (!options.silent) {
+            toast.error('대상자 등록에 실패했습니다');
+          }
+          throw error;
+        }
+      }
+
+      static async update(id, data) {
+        try {
+          const existing = await db.get('beneficiaries', id);
+          if (!existing) {
+            throw new Error('대상자를 찾을 수 없습니다');
+          }
+
+          const updated = {
+            ...existing,
+            name: sanitizeInput(data.name || ''),
+            protection_class: data.protection_class || '',
+            district: sanitizeInput(data.district || ''),
+            request_month: data.request_month || ym(),
+            request_date: parseDate(data.request_date || todayStr()),
+            request_type: data.request_type || '',
+            request_detail: sanitizeInput(data.request_detail || ''),
+            solved: data.solved || 'N',
+            updated_at: new Date().toISOString()
+          };
+
+          await db.put('beneficiaries', updated);
+          toast.success('대상자 정보가 수정되었습니다');
+          return updated;
+        } catch (error) {
+          console.error('대상자 수정 실패:', error);
+          toast.error('대상자 수정에 실패했습니다');
+          throw error;
+        }
+      }
+
+      static async delete(id) {
+        try {
+          await db.delete('beneficiaries', id);
+          toast.success('대상자가 삭제되었습니다');
+        } catch (error) {
+          console.error('대상자 삭제 실패:', error);
+          toast.error('대상자 삭제에 실패했습니다');
+          throw error;
+        }
+      }
+
+      static async getAll() {
+        try {
+          return await db.getAll('beneficiaries');
+        } catch (error) {
+          console.error('대상자 조회 실패:', error);
+          toast.error('대상자 데이터를 불러오는데 실패했습니다');
+          return [];
+        }
+      }
+
+      static async get(id) {
+        try {
+          return await db.get('beneficiaries', id);
+        } catch (error) {
+          console.error('대상자 조회 실패:', error);
+          return null;
+        }
+      }
+    }
+
+    // 자원 CRUD
+    class ResourceManager { // v3.0.1: safe partial update to prevent quantity_total reset and correctly apply quantity_allocated
+      static async create(data, options = {}) {
+        try {
+          // 입력값 검증
+          const unitPrice = validateNumber(data.unit_price, 0, 10000000);
+          const quantity = validateNumber(data.quantity, 1, 10000);
+
+          const resource = {
+            donor_name: sanitizeInput(data.donor_name || ''),
+            donor_phone: validatePhone(data.donor_phone || ''),
+            donor_addr: sanitizeInput(data.donor_addr || ''),
+            donate_month: data.donate_month || ym(),
+            donate_date: validateDate(data.donate_date || todayStr()),
+            type: data.type || '',
+            category: data.category || '',
+            description: sanitizeInput(data.description || ''),
+            unit_price: unitPrice,
+            quantity_total: quantity,
+            quantity_allocated: 0,
+            amount_total: unitPrice * quantity,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          };
+
+          const id = await db.add('resources', resource);
+          if (!options.silent) {
+            toast.success('자원이 등록되었습니다');
+          }
+          return id;
+        } catch (error) {
+          console.error('자원 등록 실패:', error);
+          if (!options.silent) {
+            toast.error('자원 등록에 실패했습니다');
+          }
+          throw error;
+        }
+      }
+
+      static async update(id, data, options = {}) {
+        try {
+          const existing = await db.get('resources', id);
+          if (!existing) {
+            throw new Error('자원을 찾을 수 없습니다');
+          }
+
+          // 안전 병합: 제공된 필드만 반영하고, 누락 시 기존값 유지
+          const unitPrice = (data.hasOwnProperty('unit_price'))
+            ? toNum(data.unit_price)
+            : (existing.unit_price || 0);
+
+          // quantity_total은 우선순위: data.quantity_total > data.quantity(구버전 필드) > 기존값
+          let quantityTotal;
+          if (data.hasOwnProperty('quantity_total')) {
+            quantityTotal = toNum(data.quantity_total);
+          } else if (data.hasOwnProperty('quantity')) {
+            quantityTotal = toNum(data.quantity);
+          } else {
+            quantityTotal = existing.quantity_total || 0;
+          }
+
+          const updated = {
+            ...existing,
+            donor_name: sanitizeInput(data.hasOwnProperty('donor_name') ? data.donor_name : (existing.donor_name ?? '')),
+            donor_phone: data.hasOwnProperty('donor_phone')
+              ? validatePhone(data.donor_phone)
+              : (existing.donor_phone ?? ''),
+            donor_addr: sanitizeInput(data.hasOwnProperty('donor_addr') ? data.donor_addr : (existing.donor_addr ?? '')),
+            donate_month: data.hasOwnProperty('donate_month') ? data.donate_month : (existing.donate_month ?? ym()),
+            donate_date: data.hasOwnProperty('donate_date') ? validateDate(data.donate_date) : (existing.donate_date ?? todayStr()),
+            type: data.hasOwnProperty('type') ? data.type : (existing.type ?? ''),
+            category: data.hasOwnProperty('category') ? data.category : (existing.category ?? ''),
+            description: sanitizeInput(data.hasOwnProperty('description') ? data.description : (existing.description ?? '')),
+            unit_price: unitPrice,
+            quantity_total: quantityTotal,
+            // quantity_allocated는 명시적으로 전달된 경우에만 변경, 아니면 기존 유지
+            quantity_allocated: (data.hasOwnProperty('quantity_allocated'))
+              ? toNum(data.quantity_allocated)
+              : (existing.quantity_allocated || 0),
+            amount_total: unitPrice * quantityTotal,
+            updated_at: new Date().toISOString()
+          };
+
+          await db.put('resources', updated);
+          if (!options.silent) {
+            toast.success('자원 정보가 수정되었습니다');
+          }
+          return updated;
+        } catch (error) {
+          console.error('자원 수정 실패:', error);
+          if (!options.silent) {
+            toast.error('자원 수정에 실패했습니다');
+          }
+          throw error;
+        }
+      }
+
+      static async delete(id) {
+        try {
+          await db.delete('resources', id);
+          toast.success('자원이 삭제되었습니다');
+        } catch (error) {
+          console.error('자원 삭제 실패:', error);
+          toast.error('자원 삭제에 실패했습니다');
+          throw error;
+        }
+      }
+
+      static async getAll() {
+        try {
+          return await db.getAll('resources');
+        } catch (error) {
+          console.error('자원 조회 실패:', error);
+          toast.error('자원 데이터를 불러오는데 실패했습니다');
+          return [];
+        }
+      }
+
+      static async get(id) {
+        try {
+          return await db.get('resources', id);
+        } catch (error) {
+          console.error('자원 조회 실패:', error);
+          return null;
+        }
+      }
+    }
+
+    // 배부 CRUD
+    class AllocationManager {
+      static async create(data, options = {}) {
+        try {
+          const unitPrice = toNum(data.unit_price);
+          const quantity = toNum(data.quantity) || 1;
+
+          const allocation = {
+            allocate_month: data.allocate_month || ym(),
+            allocate_date: parseDate(data.allocate_date || todayStr()),
+            name: sanitizeInput(data.name || ''),
+            protection_class: data.protection_class || '',
+            district: sanitizeInput(data.district || ''),
+            type: data.type || '',
+            category: data.category || '',
+            description: sanitizeInput(data.description || ''),
+            unit_price: unitPrice,
+            quantity: quantity,
+            amount: unitPrice * quantity,
+            donor_name: sanitizeInput(data.donor_name || ''),
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          };
+
+          const id = await db.add('allocations', allocation);
+
+          // 해당 자원의 배정수량 업데이트: 실제 배정 수량만큼 증가
+          await this.updateResourceAllocation(allocation, allocation.quantity || 1, options);
+
+          if (!options.silent) {
+            toast.success('배부가 등록되었습니다');
+          }
+          return id;
+        } catch (error) {
+          console.error('배부 등록 실패:', error);
+          if (!options.silent) {
+            toast.error('배부 등록에 실패했습니다');
+          }
+          throw error;
+        }
+      }
+
+      static async update(id, data) {
+        try {
+          const existing = await db.get('allocations', id);
+          if (!existing) {
+            throw new Error('배부를 찾을 수 없습니다');
+          }
+
+          const unitPrice = toNum(data.unit_price);
+          const quantity = toNum(data.quantity) || 1;
+
+          const updated = {
+            ...existing,
+            allocate_month: data.allocate_month || ym(),
+            allocate_date: parseDate(data.allocate_date || todayStr()),
+            name: sanitizeInput(data.name || ''),
+            protection_class: data.protection_class || '',
+            district: sanitizeInput(data.district || ''),
+            type: data.type || '',
+            category: data.category || '',
+            description: sanitizeInput(data.description || ''),
+            unit_price: unitPrice,
+            quantity: quantity,
+            amount: unitPrice * quantity,
+            donor_name: sanitizeInput(data.donor_name || ''),
+            updated_at: new Date().toISOString()
+          };
+
+          // 자원 배정 수량 증감: (신규 수량 - 기존 수량) 만큼 반영
+          const quantityDiff = (updated.quantity || 1) - (existing.quantity || 1);
+          if (quantityDiff !== 0) {
+            await this.updateResourceAllocation(updated, quantityDiff);
+          }
+
+          await db.put('allocations', updated);
+          toast.success('배부 정보가 수정되었습니다');
+          return updated;
+        } catch (error) {
+          console.error('배부 수정 실패:', error);
+          toast.error('배부 수정에 실패했습니다');
+          throw error;
+        }
+      }
+
+      static async delete(id) {
+        try {
+          // 삭제하기 전에 배부 정보를 가져와서 자원 수량을 복구
+          const allocation = await db.get('allocations', id);
+          if (allocation) {
+            // 실제 배정 수량만큼 감소
+            await this.updateResourceAllocation(allocation, -(allocation.quantity || 1));
+          }
+
+          await db.delete('allocations', id);
+          toast.success('배부가 삭제되었습니다');
+        } catch (error) {
+          console.error('배부 삭제 실패:', error);
+          toast.error('배부 삭제에 실패했습니다');
+          throw error;
+        }
+      }
+
+      static async getAll() {
+        try {
+          return await db.getAll('allocations');
+        } catch (error) {
+          console.error('배부 조회 실패:', error);
+          toast.error('배부 데이터를 불러오는데 실패했습니다');
+          return [];
+        }
+      }
+
+      static async get(id) {
+        try {
+          return await db.get('allocations', id);
+        } catch (error) {
+          console.error('배부 조회 실패:', error);
+          return null;
+        }
+      }
+
+      // 배부에 따른 자원 수량 업데이트 헬퍼 메소드
+      static async updateResourceAllocation(allocation, quantityDelta, options = {}) {
+        try {
+          const resources = await ResourceManager.getAll();
+
+          console.log('자원 매칭 시도:', {
+            allocation_donor_name: allocation.donor_name,
+            allocation_type: allocation.type,
+            allocation_description: allocation.description,
+            quantityDelta: quantityDelta
+          });
+
+          // 1순위: resource_id로 정확 매칭 (있을 경우)
+          let matchingResource = null;
+          if (allocation.resource_id) {
+            matchingResource = resources.find(r => r.resource_id === allocation.resource_id);
+          }
+
+          // 2순위: 기탁자명, 자원타입, 자원내용으로 매칭되는 자원 찾기
+          if (!matchingResource) {
+            matchingResource = resources.find(r => {
+              const donorMatch = r.donor_name === allocation.donor_name;
+              const typeMatch = r.type === allocation.type;
+              const descMatch = r.description === allocation.description;
+
+              console.log(`자원 ${r.resource_id} 매칭 검사:`, {
+                resource_donor_name: r.donor_name,
+                resource_type: r.type,
+                resource_description: r.description,
+                donorMatch,
+                typeMatch,
+                descMatch
+              });
+
+              return donorMatch && typeMatch && descMatch;
+            });
+          }
+
+          if (matchingResource) {
+            const currentAllocated = matchingResource.quantity_allocated || 0;
+            // quantityDelta는 "실제 단위 변화량"으로 전달됨
+            const updatedQuantityAllocated = Math.max(0, currentAllocated + quantityDelta);
+
+            console.log(`자원 ${matchingResource.resource_id} 수량 업데이트:`, {
+              current_allocated: currentAllocated,
+              quantity_delta: quantityDelta,
+              allocation_quantity: allocation.quantity,
+              new_allocated: updatedQuantityAllocated
+            });
+
+            await ResourceManager.update(matchingResource.resource_id, {
+              // 다른 필드를 건드리지 않고 배정 수량만 갱신
+              quantity_allocated: updatedQuantityAllocated
+            }, options);
+          } else {
+            console.warn('배부에 해당하는 자원을 찾을 수 없습니다.');
+            console.warn('배부 정보:', {
+              donor_name: allocation.donor_name,
+              type: allocation.type,
+              description: allocation.description
+            });
+            console.warn('사용 가능한 자원들:', resources.map(r => ({
+              id: r.resource_id,
+              donor_name: r.donor_name,
+              type: r.type,
+              description: r.description
+            })));
+          }
+        } catch (error) {
+          console.error('자원 배정수량 업데이트 실패:', error);
+          // 에러가 발생해도 배부 작업은 계속 진행
+        }
+      }
+    }
+
+    /******************
+     * 데이터 동기화 유틸리티
+     ******************/
+
+    // 모든 자원의 배정수량을 배부 현황 기준으로 재계산
+    async function recalculateResourceAllocations() {
+      try {
+        const [resources, allocations] = await Promise.all([
+          ResourceManager.getAll(),
+          AllocationManager.getAll()
+        ]);
+
+        console.log('자원 수량 재계산 시작...');
+        console.log(`총 ${resources.length}개 자원, ${allocations.length}개 배부 기록`);
+
+        let updatedCount = 0;
+        let matchingCount = 0;
+
+        for (const resource of resources) {
+          // 해당 자원과 매칭되는 모든 배부 기록의 수량 합산
+          const matchingAllocations = allocations.filter(a => {
+            if (a.resource_id && a.resource_id === resource.resource_id) {
+              matchingCount++;
+              return true;
+            }
+
+            const donorMatch = a.donor_name === resource.donor_name;
+            const typeMatch = a.type === resource.type;
+            const descMatch = a.description === resource.description;
+
+            if (donorMatch && typeMatch && descMatch) {
+              matchingCount++;
+              return true;
+            }
+            return false;
+          });
+
+          const totalAllocated = matchingAllocations.reduce((sum, a) => sum + (a.quantity || 1), 0);
+          const currentAllocated = resource.quantity_allocated || 0;
+
+          console.log(`자원 "${resource.description}" (${resource.donor_name}):`, {
+            current_allocated: currentAllocated,
+            calculated_allocated: totalAllocated,
+            matching_allocations: matchingAllocations.length,
+            total_quantity: resource.quantity_total
+          });
+
+          if (totalAllocated !== currentAllocated) {
+            console.log(`  → 수량 업데이트: ${currentAllocated} → ${totalAllocated}`);
+
+            await ResourceManager.update(resource.resource_id, {
+              ...resource,
+              quantity_allocated: totalAllocated
+            });
+            updatedCount++;
+          }
+        }
+
+        console.log(`자원 수량 재계산 완료: ${updatedCount}개 자원 업데이트됨 (총 ${matchingCount}개 매칭)`);
+        toast.success(`자원 수량이 재계산되었습니다\n업데이트: ${updatedCount}개, 매칭: ${matchingCount}개`);
+
+        // 화면 새로고침
+        await refreshAll();
+      } catch (error) {
+        console.error('자원 수량 재계산 실패:', error);
+        toast.error('자원 수량 재계산에 실패했습니다: ' + error.message);
+      }
+    }
+
+    // 특정 기탁자의 데이터를 분석하는 디버깅 함수
+    async function debugDonorData(donorName) {
+      try {
+        const [resources, allocations] = await Promise.all([
+          ResourceManager.getAll(),
+          AllocationManager.getAll()
+        ]);
+
+        console.log(`=== ${donorName} 기탁자 데이터 분석 ===`);
+
+        // 해당 기탁자의 자원들 찾기
+        const donorResources = resources.filter(r => r.donor_name === donorName);
+        console.log(`${donorName}의 자원 ${donorResources.length}개:`, donorResources);
+
+        // 해당 기탁자의 배부 기록들 찾기
+        const donorAllocations = allocations.filter(a => a.donor_name === donorName);
+        console.log(`${donorName}의 배부 기록 ${donorAllocations.length}개:`, donorAllocations);
+
+        // 각 자원별로 매칭 분석
+        for (const resource of donorResources) {
+          console.log(`\n--- 자원 ${resource.resource_id} 분석 ---`);
+          console.log('자원 정보:', {
+            donor_name: resource.donor_name,
+            type: resource.type,
+            category: resource.category,
+            description: resource.description,
+            quantity_total: resource.quantity_total,
+            quantity_allocated: resource.quantity_allocated
+          });
+
+          const matchingAllocations = donorAllocations.filter(a =>
+            a.donor_name === resource.donor_name &&
+            a.type === resource.type &&
+            a.description === resource.description
+          );
+
+          console.log('매칭되는 배부:', matchingAllocations);
+          const totalAllocated = matchingAllocations.reduce((sum, a) => sum + (a.quantity || 1), 0);
+          console.log(`계산된 총 배정량: ${totalAllocated}`);
+        }
+
+        return { resources: donorResources, allocations: donorAllocations };
+      } catch (error) {
+        console.error('기탁자 데이터 분석 실패:', error);
+        return null;
+      }
+    }
+
+    // 자원 데이터 문제 진단 및 수정
+    async function fixResourceData() {
+      try {
+        const resources = await ResourceManager.getAll();
+        console.log('자원 데이터 검사 시작...');
+
+        let fixedCount = 0;
+
+        for (const resource of resources) {
+          let needsUpdate = false;
+          const updates = { ...resource };
+
+          // 1. 총수량이 0이거나 null인 경우 수정
+          if (!resource.quantity_total || resource.quantity_total === 0) {
+            updates.quantity_total = 1; // 기본값 1로 설정
+            needsUpdate = true;
+            console.log(`${resource.donor_name}의 자원 총수량 수정: 0 → 1`);
+          }
+
+          // 2. type 필드가 한글명으로 저장된 경우 코드로 변환
+          const typeMapping = {
+            '식사식품지원': 'MF',
+            '주거관련지원': 'HS',
+            '현금상품권지원': 'CS',
+            '생필품지원': 'ES',
+            '의료관련지원': 'MD',
+            '기타서비스지원': 'OS'
+          };
+
+          if (typeMapping[resource.type]) {
+            updates.type = typeMapping[resource.type];
+            needsUpdate = true;
+            console.log(`${resource.donor_name}의 자원 타입 수정: ${resource.type} → ${updates.type}`);
+          }
+
+          // 3. quantity_allocated가 null인 경우 0으로 초기화
+          if (resource.quantity_allocated == null) {
+            updates.quantity_allocated = 0;
+            needsUpdate = true;
+          }
+
+          if (needsUpdate) {
+            await ResourceManager.update(resource.resource_id, updates);
+            fixedCount++;
+          }
+        }
+
+        console.log(`자원 데이터 수정 완료: ${fixedCount}개 수정`);
+
+        // 수정 후 자원 수량 재계산
+        await recalculateResourceAllocations();
+
+        toast.success(`자원 데이터 수정 완료: ${fixedCount}개 자원`);
+      } catch (error) {
+        console.error('자원 데이터 수정 실패:', error);
+        toast.error('자원 데이터 수정에 실패했습니다');
+      }
+    }
+
+    // 전역 함수로 등록 (콘솔에서 테스트 가능)
+    window.recalculateResourceAllocations = recalculateResourceAllocations;
+    window.debugDonorData = debugDonorData;
+    window.fixResourceData = fixResourceData;
+
+    /******************
+     * 모달 관리 함수들
+     ******************/
+
+    // 대상자 모달
+    window.openBeneficiaryModal = function(id = null) {
+      const modal = $('#beneficiaryModal');
+      const title = $('#beneficiaryModalTitle');
+      const form = $('#beneficiaryForm');
+
+      form.reset();
+      $('#beneId').value = id || '';
+
+      if (id) {
+        title.textContent = '대상자 수정';
+        loadBeneficiaryData(id);
+      } else {
+        title.textContent = '새 대상자 추가';
+        // 기본값 설정
+        $('#beneRequestMonth').value = ym();
+        $('#beneRequestDate').value = todayStr();
+        $('#beneSolved').value = 'N';
+      }
+
+      modal.classList.remove('hidden');
+    };
+
+    window.closeBeneficiaryModal = function() {
+      $('#beneficiaryModal').classList.add('hidden');
+    };
+
+    window.saveBeneficiary = async function() {
+      const form = $('#beneficiaryForm');
+      if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+      }
+
+      const data = {
+        name: $('#beneName').value,
+        protection_class: $('#beneProtection').value,
+        district: $('#beneDistrict').value,
+        request_month: $('#beneRequestMonth').value || ym(),
+        request_date: $('#beneRequestDate').value || todayStr(),
+        request_type: $('#beneRequestType').value,
+        request_detail: $('#beneRequestDetail').value,
+        solved: $('#beneSolved').value
+      };
+
+      try {
+        const id = $('#beneId').value;
+        if (id) {
+          await BeneficiaryManager.update(parseInt(id), data);
+        } else {
+          await BeneficiaryManager.create(data);
+        }
+
+        closeBeneficiaryModal();
+        await refreshAll();
+      } catch (error) {
+        console.error('대상자 저장 실패:', error);
+      }
+    };
+
+    async function loadBeneficiaryData(id) {
+      try {
+        const data = await BeneficiaryManager.get(parseInt(id));
+        if (data) {
+          $('#beneName').value = data.name || '';
+          $('#beneProtection').value = data.protection_class || '';
+          $('#beneDistrict').value = data.district || '';
+          $('#beneRequestMonth').value = data.request_month || '';
+          $('#beneRequestDate').value = data.request_date || '';
+          $('#beneRequestType').value = data.request_type || '';
+          $('#beneRequestDetail').value = data.request_detail || '';
+          $('#beneSolved').value = data.solved || 'N';
+        }
+      } catch (error) {
+        console.error('대상자 데이터 로드 실패:', error);
+        toast.error('대상자 데이터를 불러오는데 실패했습니다');
+      }
+    }
+
+    // 자원 모달
+    window.openResourceModal = function(id = null) {
+      const modal = $('#resourceModal');
+      const title = $('#resourceModalTitle');
+      const form = $('#resourceForm');
+
+      form.reset();
+      $('#resId').value = id || '';
+
+      if (id) {
+        title.textContent = '자원 수정';
+        loadResourceData(id);
+      } else {
+        title.textContent = '새 자원 추가';
+        // 기본값 설정
+        $('#resDonateMonth').value = ym();
+        $('#resDonateDate').value = todayStr();
+      }
+
+      modal.classList.remove('hidden');
+    };
+
+    window.closeResourceModal = function() {
+      $('#resourceModal').classList.add('hidden');
+    };
+
+    window.updateResourceCategories = function() {
+      const type = $('#resType2').value;
+      const categorySelect = $('#resCategory2');
+      categorySelect.innerHTML = '<option value="">선택하세요</option>';
+
+      if (type && CODES.categories[type]) {
+        CODES.categories[type].forEach(c => {
+          const opt = document.createElement('option');
+          opt.value = c;
+          opt.textContent = c;
+          categorySelect.appendChild(opt);
+        });
+      }
+    };
+
+    window.saveResource = async function() {
+      const form = $('#resourceForm');
+      if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+      }
+
+      const data = {
+        donor_name: $('#resDonorName').value,
+        donor_phone: $('#resDonorPhone').value,
+        donor_addr: $('#resDonorAddr').value,
+        donate_month: $('#resDonateMonth').value || ym(),
+        donate_date: $('#resDonateDate').value || todayStr(),
+        type: $('#resType2').value,
+        category: $('#resCategory2').value,
+        description: $('#resDescription').value,
+        unit_price: $('#resUnitPrice').value,
+        quantity: $('#resQuantity').value
+      };
+
+      try {
+        const id = $('#resId').value;
+        if (id) {
+          await ResourceManager.update(parseInt(id), data);
+        } else {
+          await ResourceManager.create(data);
+        }
+
+        closeResourceModal();
+        await refreshAll();
+      } catch (error) {
+        console.error('자원 저장 실패:', error);
+      }
+    };
+
+    async function loadResourceData(id) {
+      try {
+        const data = await ResourceManager.get(parseInt(id));
+        if (data) {
+          $('#resDonorName').value = data.donor_name || '';
+          $('#resDonorPhone').value = data.donor_phone || '';
+          $('#resDonorAddr').value = data.donor_addr || '';
+          $('#resDonateMonth').value = data.donate_month || '';
+          $('#resDonateDate').value = data.donate_date || '';
+          $('#resType2').value = data.type || '';
+          updateResourceCategories();
+          $('#resCategory2').value = data.category || '';
+          $('#resDescription').value = data.description || '';
+          $('#resUnitPrice').value = data.unit_price || '';
+          $('#resQuantity').value = data.quantity_total || '';
+          $('#resAmount').value = data.amount_total || '';
+        }
+      } catch (error) {
+        console.error('자원 데이터 로드 실패:', error);
+        toast.error('자원 데이터를 불러오는데 실패했습니다');
+      }
+    }
+
+    // 배부 모달
+    window.openAllocationModal = function(id = null) {
+      const modal = $('#allocationModal');
+      const title = $('#allocationModalTitle');
+      const form = $('#allocationForm');
+
+      form.reset();
+      $('#allocId').value = id || '';
+
+      if (id) {
+        title.textContent = '배부 수정';
+        loadAllocationData(id);
+      } else {
+        title.textContent = '수동 배부 추가';
+        // 기본값 설정
+        $('#allocMonth').value = ym();
+        $('#allocDate').value = todayStr();
+      }
+
+      modal.classList.remove('hidden');
+    };
+
+    window.closeAllocationModal = function() {
+      $('#allocationModal').classList.add('hidden');
+    };
+
+    window.saveAllocation = async function() {
+      const form = $('#allocationForm');
+      if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+      }
+
+      const data = {
+        allocate_month: $('#allocMonth').value || ym(),
+        allocate_date: $('#allocDate').value || todayStr(),
+        name: $('#allocName').value,
+        protection_class: $('#allocProtection').value,
+        district: $('#allocDistrict').value,
+        type: $('#allocType').value,
+        category: $('#allocCategory').value,
+        description: $('#allocDescription').value,
+        unit_price: $('#allocUnitPrice').value,
+        quantity: $('#allocQuantity').value,
+        donor_name: $('#allocDonorName').value
+      };
+
+      try {
+        const id = $('#allocId').value;
+        if (id) {
+          await AllocationManager.update(parseInt(id), data);
+        } else {
+          await AllocationManager.create(data);
+        }
+
+        closeAllocationModal();
+        await refreshAll();
+      } catch (error) {
+        console.error('배부 저장 실패:', error);
+      }
+    };
+
+    async function loadAllocationData(id) {
+      try {
+        const data = await AllocationManager.get(parseInt(id));
+        if (data) {
+          $('#allocMonth').value = data.allocate_month || '';
+          $('#allocDate').value = data.allocate_date || '';
+          $('#allocName').value = data.name || '';
+          $('#allocProtection').value = data.protection_class || '';
+          $('#allocDistrict').value = data.district || '';
+          $('#allocType').value = data.type || '';
+          $('#allocCategory').value = data.category || '';
+          $('#allocDescription').value = data.description || '';
+          $('#allocUnitPrice').value = data.unit_price || '';
+          $('#allocQuantity').value = data.quantity || '';
+          $('#allocAmount').value = data.amount || '';
+          $('#allocDonorName').value = data.donor_name || '';
+        }
+      } catch (error) {
+        console.error('배부 데이터 로드 실패:', error);
+        toast.error('배부 데이터를 불러오는데 실패했습니다');
+      }
+    }
+
+
+    /******************
+     * 네비게이션 및 렌더링
+     ******************/
+    class NavigationManager {
+      constructor() {
+        this.currentView = 'dashboard';
+        this.init();
+      }
+
+      init() {
+        console.log('NavigationManager init() 시작');
+
+        // 네비게이션 클릭 이벤트
+        const navLinks = document.querySelectorAll('.nav-link');
+        console.log('네비게이션 링크 개수:', navLinks.length);
+
+        if (navLinks.length === 0) {
+          console.error('네비게이션 링크를 찾을 수 없습니다!');
+          return;
+        }
+
+        navLinks.forEach((link, index) => {
+          const view = link.getAttribute('data-view');
+          console.log(`링크 ${index}: data-view="${view}"`);
+
+          // 기존 이벤트 리스너 제거 (중복 방지)
+          link.removeEventListener('click', this.handleNavClick);
+
+          // 새 이벤트 리스너 추가
+          const handleClick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const targetView = e.currentTarget.getAttribute('data-view');
+            console.log('🖱️ 네비게이션 클릭:', targetView);
+            this.showView(targetView);
+          };
+
+          link.addEventListener('click', handleClick);
+
+          // 디버깅용 - 클릭 가능 상태 확인
+          console.log(`링크 ${index} 이벤트 리스너 추가됨`);
+        });
+
+        // 키보드 단축키 이벤트
+        this.setupKeyboardShortcuts();
+
+        // 초기 뷰 설정
+        console.log('초기 뷰를 dashboard로 설정');
+        this.showView('dashboard');
+      }
+
+      setupKeyboardShortcuts() {
+        // 기존 키보드 이벤트 리스너 제거 (중복 방지)
+        document.removeEventListener('keydown', this.handleKeyDown);
+
+        this.handleKeyDown = (e) => {
+          if (e.ctrlKey) {
+            switch (e.key) {
+              case '1':
+                e.preventDefault();
+                this.showView('dashboard');
+                break;
+              case '2':
+                e.preventDefault();
+                this.showView('beneficiaries');
+                break;
+              case '3':
+                e.preventDefault();
+                this.showView('resources');
+                break;
+              case '4':
+                e.preventDefault();
+                this.showView('allocations');
+                break;
+              case '5':
+                e.preventDefault();
+                this.showView('matching');
+                break;
+              case ',':
+                e.preventDefault();
+                openSettingsModal();
+                break;
+            }
+          }
+        };
+
+        document.addEventListener('keydown', this.handleKeyDown);
+      }
+
+      showView(viewName) {
+        console.log('showView 호출:', viewName);
+
+        // 네비게이션 상태 업데이트
+        const navLinks = $$('.nav-link');
+        navLinks.forEach(link => {
+          const isActive = link.dataset.view === viewName;
+          link.classList.toggle('active', isActive);
+          if (isActive) {
+            console.log('활성 메뉴:', link.dataset.view);
+          }
+        });
+
+        // 뷰 표시/숨김
+        const sections = $$('main > section');
+        console.log('섹션 개수:', sections.length);
+
+        sections.forEach(section => {
+          const shouldShow = section.id === `view-${viewName}`;
+          section.classList.toggle('hidden', !shouldShow);
+          if (shouldShow) {
+            console.log('표시된 섹션:', section.id);
+          }
+        });
+
+        this.currentView = viewName;
+
+        // 뷰별 초기화
+        if (viewName === 'beneficiaries') {
+          console.log('대상자 관리 렌더링 시작');
+          this.renderBeneficiaries();
+        } else if (viewName === 'resources') {
+          console.log('자원 관리 렌더링 시작');
+          this.renderResources();
+        } else if (viewName === 'allocations') {
+          console.log('배부 현황 렌더링 시작');
+          this.renderAllocations();
+        }
+      }
+
+      async renderBeneficiaries() {
+        try {
+          let rows = await BeneficiaryManager.getAll();
+          const searchEl = $('#beneSearch');
+          const protectionEl = $('#beneFilterProtection');
+          const solvedEl = $('#beneFilterSolved');
+
+          const query = searchEl ? searchEl.value.trim() : '';
+          const protection = protectionEl ? protectionEl.value : '';
+          const solved = solvedEl ? solvedEl.value : '';
+
+          if (query) {
+            rows = rows.filter(r =>
+              (r.name && r.name.includes(query)) || (r.district && r.district.includes(query))
+            );
+          }
+          if (protection) {
+            rows = rows.filter(r => r.protection_class === protection);
+          }
+          if (solved) {
+            rows = rows.filter(r => r.solved === solved);
+          }
+
+          const columns = [
+            { key: 'name', label: '성명' },
+            { key: 'protection_class', label: '보호구분' },
+            { key: 'district', label: '행정동' },
+            { key: 'request_month', label: '요청월' },
+            { key: 'request_date', label: '요청일' },
+            { key: 'request_type', label: '요청유형' },
+            { key: 'request_detail', label: '세부요청내용' },
+            { key: 'solved', label: '해결여부' },
+            {
+              key: 'actions',
+              label: '작업',
+              format: (v, row) => `
+                <div class="table-cell-actions">
+                  <button class="btn btn-icon primary" onclick="openBeneficiaryModal(${row.bene_id})" title="수정">
+                    ✏️
+                  </button>
+                  <button class="btn btn-icon danger" onclick="deleteBeneficiary(${row.bene_id})" title="삭제">
+                    🗑️
+                  </button>
+                </div>
+              `
+            }
+          ];
+
+          this.renderTable($('#tblBene'), rows, columns);
+        } catch (error) {
+          console.error('대상자 렌더링 실패:', error);
+          toast.error('대상자 데이터 로드에 실패했습니다');
+        }
+      }
+
+      async renderResources() {
+        try {
+          let rows = await ResourceManager.getAll();
+          const typeEl = $('#resType');
+          const categoryEl = $('#resCategory');
+          const searchEl = $('#resSearch');
+
+          const type = typeEl ? typeEl.value : '';
+          const category = categoryEl ? categoryEl.value : '';
+          const search = searchEl ? searchEl.value.trim() : '';
+
+          if (type) rows = rows.filter(r => r.type === type);
+          if (category) rows = rows.filter(r => r.category === category);
+          if (search) {
+            rows = rows.filter(r =>
+              (r.donor_name && r.donor_name.includes(search)) ||
+              (r.description && r.description.includes(search))
+            );
+          }
+
+          const columns = [
+            { key: 'donor_name', label: '기탁자' },
+            { key: 'donate_date', label: '기탁일' },
+            { key: 'type', label: '유형' },
+            { key: 'category', label: '분류' },
+            { key: 'description', label: '내용' },
+            { key: 'unit_price', label: '단가', format: (v) => v.toLocaleString('ko-KR') },
+            { key: 'quantity_total', label: '총수량' },
+            { key: 'quantity_allocated', label: '배정수량' },
+            {
+              key: 'remaining',
+              label: '잔여수량',
+              format: (v, row) => (row.quantity_total - (row.quantity_allocated || 0))
+            },
+            {
+              key: 'actions',
+              label: '작업',
+              format: (v, row) => `
+                <div class="table-cell-actions">
+                  <button class="btn btn-icon primary" onclick="openResourceModal(${row.resource_id})" title="수정">
+                    ✏️
+                  </button>
+                  <button class="btn btn-icon danger" onclick="deleteResource(${row.resource_id})" title="삭제">
+                    🗑️
+                  </button>
+                </div>
+              `
+            }
+          ];
+
+          this.renderTable($('#tblRes'), rows, columns);
+          this.updateResourceSelect(rows);
+        } catch (error) {
+          console.error('자원 렌더링 실패:', error);
+          toast.error('자원 데이터 로드에 실패했습니다');
+        }
+      }
+
+      updateResourceSelect(resources) {
+        const select = $('#matchResSelect');
+        select.innerHTML = '<option value="">자원을 선택하세요...</option>';
+
+        resources
+          .filter(r => (r.quantity_total - (r.quantity_allocated || 0)) > 0)
+          .forEach(r => {
+            const option = document.createElement('option');
+            option.value = r.resource_id;
+            option.textContent = `[잔여 ${r.quantity_total - (r.quantity_allocated || 0)}] ${r.type}/${r.category} – ${r.description} (${r.donor_name})`;
+            select.appendChild(option);
+          });
+      }
+
+      async renderAllocations() {
+        try {
+          let rows = await AllocationManager.getAll();
+          const monthEl = $('#allocFilterMonth');
+          const typeEl = $('#allocFilterType');
+          const searchEl = $('#allocSearch');
+
+          const monthFilter = monthEl ? monthEl.value.trim() : '';
+          const typeFilter = typeEl ? typeEl.value : '';
+          const search = searchEl ? searchEl.value.trim() : '';
+
+          if (monthFilter) {
+            rows = rows.filter(r => r.allocate_month === monthFilter);
+          }
+          if (typeFilter) {
+            rows = rows.filter(r => r.type === typeFilter);
+          }
+          if (search) {
+            rows = rows.filter(r =>
+              (r.name && r.name.includes(search)) ||
+              (r.donor_name && r.donor_name.includes(search))
+            );
+          }
+
+          const columns = [
+            { key: 'allocate_date', label: '배부일' },
+            { key: 'name', label: '성명' },
+            { key: 'protection_class', label: '보호구분' },
+            { key: 'district', label: '행정동' },
+            { key: 'type', label: '유형' },
+            { key: 'category', label: '분류' },
+            { key: 'description', label: '내용' },
+            { key: 'unit_price', label: '단가', format: (v) => v.toLocaleString('ko-KR') },
+            { key: 'quantity', label: '수량' },
+            { key: 'amount', label: '총액', format: (v) => v.toLocaleString('ko-KR') },
+            { key: 'donor_name', label: '기탁자' },
+            {
+              key: 'actions',
+              label: '작업',
+              format: (v, row) => `
+                <div class="table-cell-actions">
+                  <button class="btn btn-icon primary" onclick="openAllocationModal(${row.alloc_id})" title="수정">
+                    ✏️
+                  </button>
+                  <button class="btn btn-icon danger" onclick="deleteAllocation(${row.alloc_id})" title="삭제">
+                    🗑️
+                  </button>
+                </div>
+              `
+            }
+          ];
+
+          this.renderTable($('#tblAlloc'), rows, columns);
+        } catch (error) {
+          console.error('배부 현황 렌더링 실패:', error);
+          toast.error('배부 현황 데이터 로드에 실패했습니다');
+        }
+      }
+
+      renderTable(tableEl, rows, columns) {
+        const thead = tableEl.querySelector('thead');
+        const tbody = tableEl.querySelector('tbody');
+
+        // 헤더 렌더링
+        thead.innerHTML = '<tr>' +
+          columns.map(c => `<th>${c.label}</th>`).join('') +
+        '</tr>';
+
+        // 바디 렌더링
+        tbody.innerHTML = rows.map(row =>
+          '<tr>' +
+          columns.map(col => {
+            const value = col.format ?
+              col.format(row[col.key], row) :
+              (row[col.key] ?? '');
+            return `<td>${value}</td>`;
+          }).join('') +
+          '</tr>'
+        ).join('');
+      }
+    }
+
+    /******************
+     * 삭제 함수들
+     ******************/
+    window.deleteBeneficiary = async function(id) {
+      if (!confirm('정말로 이 대상자를 삭제하시겠습니까?')) {
+        return;
+      }
+
+      try {
+        await BeneficiaryManager.delete(id);
+        await refreshAll();
+      } catch (error) {
+        console.error('대상자 삭제 실패:', error);
+      }
+    };
+
+    window.deleteResource = async function(id) {
+      if (!confirm('정말로 이 자원을 삭제하시겠습니까?')) {
+        return;
+      }
+
+      try {
+        await ResourceManager.delete(id);
+        await refreshAll();
+      } catch (error) {
+        console.error('자원 삭제 실패:', error);
+      }
+    };
+
+    window.deleteAllocation = async function(id) {
+      if (!confirm('정말로 이 배부를 삭제하시겠습니까?')) {
+        return;
+      }
+
+      try {
+        await AllocationManager.delete(id);
+        await refreshAll();
+      } catch (error) {
+        console.error('배부 삭제 실패:', error);
+      }
+    };
+
+    /******************
+     * KPI 및 전체 초기화
+     ******************/
+    async function refreshKPIs() {
+      try {
+        const [beneficiaries, resources, allocations] = await Promise.all([
+          BeneficiaryManager.getAll(),
+          ResourceManager.getAll(),
+          AllocationManager.getAll()
+        ]);
+
+        $('#kpiBene').textContent = beneficiaries.length.toLocaleString('ko-KR');
+
+        const totalQuantity = resources.reduce((sum, r) => sum + (r.quantity_total || 0), 0);
+        const usedQuantity = resources.reduce((sum, r) => sum + (r.quantity_allocated || 0), 0);
+        $('#kpiRes').textContent = `${(totalQuantity - usedQuantity).toLocaleString('ko-KR')} / ${totalQuantity.toLocaleString('ko-KR')}`;
+
+        const thisMonth = ym();
+        const monthlyAllocations = allocations.filter(a => a.allocate_month === thisMonth);
+        $('#kpiAlloc').textContent = monthlyAllocations.length.toLocaleString('ko-KR');
+
+        $('#systemStatus').textContent = '정상';
+
+      } catch (error) {
+        console.error('KPI 업데이트 실패:', error);
+        $('#systemStatus').textContent = '오류';
+        toast.error('통계 업데이트에 실패했습니다');
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([
+        refreshKPIs(),
+        nav.renderBeneficiaries(),
+        nav.renderResources(),
+        nav.renderAllocations()
+      ]);
+    }
+
+    /******************
+     * Excel 처리 (기존 코드 유지)
+     ******************/
+    const hasXLSX = !!window.XLSX;
+
+    function setLibStatus() {
+      const status = $('#libStatus');
+      if (hasXLSX) {
+        status.textContent = '✅ Excel 라이브러리가 로드되었습니다';
+        status.className = 'text-sm';
+      } else {
+        status.textContent = '❌ xlsx.full.min.js를 ./assets/libs/ 폴더에 배치해야 Excel 기능을 사용할 수 있습니다';
+        status.className = 'text-sm opacity-50';
+      }
+    }
+
+    // 나머지 Excel 관련 함수들은 기존 코드와 동일하게 유지...
+
+    /******************
+     * 관리자 인증 및 설정 관리
+     ******************/
+    const DEFAULT_ADMIN_PASSWORD = '0132';
+    const SETTINGS_KEYS = {
+      ADMIN_PASSWORD: 'admin_password',
+      THEME: 'theme',
+      COOLDOWN_MONTHS: 'cooldown_months',
+      MAX_MONTHLY_ALLOCATIONS: 'max_monthly_allocations'
+    };
+
+    // 관리자 인증 모달 열기
+    function openAdminAuthModal() {
+      $('#adminAuthModal').classList.remove('hidden');
+      $('#adminPassword').value = '';
+      $('#authError').style.display = 'none';
+      $('#adminPassword').focus();
+    }
+
+    // 관리자 인증 모달 닫기
+    function closeAdminAuthModal() {
+      $('#adminAuthModal').classList.add('hidden');
+      $('#adminPassword').value = '';
+      $('#authError').style.display = 'none';
+    }
+
+    // 관리자 인증
+    async function authenticateAdmin() {
+      const passwordInput = $('#adminPassword').value;
+      const authError = $('#authError');
+
+      if (!passwordInput) {
+        authError.textContent = '비밀번호를 입력하세요.';
+        authError.style.display = 'block';
+        return;
+      }
+
+      try {
+        // 저장된 관리자 비밀번호 가져오기
+        const storedPasswordData = await db.get('settings', SETTINGS_KEYS.ADMIN_PASSWORD);
+        const expectedPassword = storedPasswordData ? storedPasswordData.value : DEFAULT_ADMIN_PASSWORD;
+
+        if (passwordInput === expectedPassword) {
+          closeAdminAuthModal();
+          await openSettingsModal();
+          toast.success('관리자 인증 성공');
+        } else {
+          authError.textContent = '비밀번호가 올바르지 않습니다.';
+          authError.style.display = 'block';
+          $('#adminPassword').select();
+        }
+      } catch (error) {
+        console.error('관리자 인증 실패:', error);
+        authError.textContent = '인증 처리 중 오류가 발생했습니다.';
+        authError.style.display = 'block';
+      }
+    }
+
+    // 관리자 비밀번호 변경
+    async function changeAdminPassword() {
+      const currentPassword = $('#currentPassword').value;
+      const newPassword = $('#newPassword').value;
+      const confirmPassword = $('#confirmPassword').value;
+
+      if (!currentPassword || !newPassword || !confirmPassword) {
+        toast.error('모든 필드를 입력하세요.');
+        return;
+      }
+
+      if (newPassword !== confirmPassword) {
+        toast.error('새 비밀번호가 일치하지 않습니다.');
+        return;
+      }
+
+      if (newPassword.length < 4) {
+        toast.error('비밀번호는 최소 4자리 이상이어야 합니다.');
+        return;
+      }
+
+      try {
+        // 현재 비밀번호 확인
+        const storedPasswordData = await db.get('settings', SETTINGS_KEYS.ADMIN_PASSWORD);
+        const currentStoredPassword = storedPasswordData ? storedPasswordData.value : DEFAULT_ADMIN_PASSWORD;
+
+        if (currentPassword !== currentStoredPassword) {
+          toast.error('현재 비밀번호가 올바르지 않습니다.');
+          return;
+        }
+
+        // 새 비밀번호 저장
+        await db.put('settings', {
+          key: SETTINGS_KEYS.ADMIN_PASSWORD,
+          value: newPassword,
+          updated_at: new Date().toISOString()
+        });
+
+        // 입력 필드 초기화
+        $('#currentPassword').value = '';
+        $('#newPassword').value = '';
+        $('#confirmPassword').value = '';
+
+        toast.success('관리자 비밀번호가 변경되었습니다.');
+      } catch (error) {
+        console.error('비밀번호 변경 실패:', error);
+        toast.error('비밀번호 변경 중 오류가 발생했습니다.');
+      }
+    }
+
+    // 관리자 비밀번호 초기화
+    async function resetAdminPassword() {
+      if (!confirm('관리자 비밀번호를 초기값(0132)으로 리셋하시겠습니까?')) {
+        return;
+      }
+
+      const currentPassword = $('#currentPassword').value;
+      if (!currentPassword) {
+        toast.error('현재 비밀번호를 입력하세요.');
+        return;
+      }
+
+      try {
+        // 현재 비밀번호 확인
+        const storedPasswordData = await db.get('settings', SETTINGS_KEYS.ADMIN_PASSWORD);
+        const currentStoredPassword = storedPasswordData ? storedPasswordData.value : DEFAULT_ADMIN_PASSWORD;
+
+        if (currentPassword !== currentStoredPassword) {
+          toast.error('현재 비밀번호가 올바르지 않습니다.');
+          return;
+        }
+
+        // 초기 비밀번호로 리셋
+        await db.put('settings', {
+          key: SETTINGS_KEYS.ADMIN_PASSWORD,
+          value: DEFAULT_ADMIN_PASSWORD,
+          updated_at: new Date().toISOString()
+        });
+
+        // 입력 필드 초기화
+        $('#currentPassword').value = '';
+        $('#newPassword').value = '';
+        $('#confirmPassword').value = '';
+
+        toast.success('관리자 비밀번호가 초기값으로 리셋되었습니다.');
+      } catch (error) {
+        console.error('비밀번호 리셋 실패:', error);
+        toast.error('비밀번호 리셋 중 오류가 발생했습니다.');
+      }
+    }
+
+    /******************
+     * 추천 시스템 및 매칭 알고리즘
+     ******************/
+
+    // 기본 설정값
+    const DEFAULT_SETTINGS = {
+      weights: {
+        C: 0.3, // 카테고리 일치
+        U: 0.25, // 긴급성
+        P: 0.2, // 보호구분
+        D: 0.1, // 거리
+        R: 0.1, // 최근 미수혜
+        F: 0.05 // 공정성
+      },
+      protectionWeight: {
+        '기초수급': 0.5,
+        '차상위': 0.3,
+        '일반': 0.2
+      },
+      cooldownMonths: 3,
+      maxMonthlyAllocations: 2
+    };
+
+    // 설정 로드
+    async function loadSettings() {
+      try {
+        const settings = await db.get('settings', 'main');
+        return settings ? { ...DEFAULT_SETTINGS, ...settings.value } : DEFAULT_SETTINGS;
+      } catch (error) {
+        console.warn('설정 로드 실패, 기본값 사용:', error);
+        return DEFAULT_SETTINGS;
+      }
+    }
+
+    // 중복 방지 체크
+    async function isEligible(beneficiary, resource, settings) {
+      try {
+        if (beneficiary.solved === 'Y') return false;
+        if (beneficiary.request_type !== resource.type) return false;
+
+        const allocations = await db.getAll('allocations');
+        const recentAllocations = allocations.filter(a =>
+          a.name === beneficiary.name &&
+          a.type === resource.type &&
+          monthsBetween(a.allocate_date, todayStr()) < settings.cooldownMonths
+        );
+
+        return recentAllocations.length === 0;
+      } catch (error) {
+        console.error('자격 확인 실패:', error);
+        return false;
+      }
+    }
+
+    // 점수 계산
+    function scoreOf(beneficiary, resource, settings) {
+      const W = settings.weights;
+      const C_match = (beneficiary.request_type === resource.type ? 1 : 0) * 1;
+      const days = Math.max(1, (Date.now() - new Date(beneficiary.request_date).getTime()) / 86400000);
+      const U_need = Math.min(1, days / 30) * (beneficiary.solved === 'N' ? 1 : 0.5);
+      const P_protection = settings.protectionWeight[beneficiary.protection_class] ?? 0.3;
+      const D_district = 0; // 거리 가점은 향후 구현
+      const R_recent = 1; // 최근 미수혜 가점
+      const F_fairness = 1; // 공정성 가점
+
+      const total = 100 * (
+        W.C * C_match +
+        W.U * U_need +
+        W.P * P_protection +
+        W.D * D_district +
+        W.R * R_recent +
+        W.F * F_fairness
+      );
+
+      return Math.round(total);
+    }
+
+    // 자원에 대한 추천 대상자 계산
+    async function recommendForResource(resourceId) {
+      try {
+        const [settings, beneficiaries, resources, allocations] = await Promise.all([
+          loadSettings(),
+          BeneficiaryManager.getAll(),
+          ResourceManager.getAll(),
+          AllocationManager.getAll()
+        ]);
+
+        const resource = resources.find(r => r.resource_id === Number(resourceId));
+        if (!resource) throw new Error('자원을 찾을 수 없습니다');
+
+        const remain = (resource.quantity_total || 0) - (resource.quantity_allocated || 0);
+        if (remain <= 0) throw new Error('잔여 수량이 없습니다');
+
+        const filtered = [];
+        for (const b of beneficiaries) {
+          if (await isEligible(b, resource, settings)) {
+            filtered.push(b);
+          }
+        }
+
+        const scored = filtered.map(b => ({
+          ...b,
+          score: scoreOf(b, resource, settings),
+          reason: [
+            `요청유형: ${b.request_type === resource.type ? '일치' : '불일치'}`,
+            `보호구분: ${b.protection_class}`,
+            `요청경과: ${Math.round((Date.now() - new Date(b.request_date).getTime()) / 86400000)}일`
+          ]
+        })).sort((a, b) => b.score - a.score);
+
+        return { resource, remain: Math.max(0, remain), scored };
+      } catch (error) {
+        console.error('추천 계산 실패:', error);
+        throw error;
+      }
+    }
+
+    /******************
+     * 매칭 UI 관리
+     ******************/
+    let selectedAllocations = []; // 선택된 배정 목록
+
+    // 추천 계산 실행
+    window.calculateRecommendations = async function() {
+      const resourceId = $('#matchResSelect').value;
+      if (!resourceId) {
+        toast.warning('자원을 먼저 선택하세요');
+        return;
+      }
+
+      try {
+        const btnRecommend = $('#btnRecommend');
+        btnRecommend.disabled = true;
+        btnRecommend.textContent = '계산 중...';
+
+        const result = await recommendForResource(resourceId);
+        renderRecommendations(result);
+
+        $('#remainQty').textContent = result.remain;
+        $('#selectedCount').textContent = selectedAllocations.length;
+        $('#btnFinalize').disabled = selectedAllocations.length === 0;
+
+        toast.success(`${result.scored.length}명의 추천 대상자를 찾았습니다`);
+      } catch (error) {
+        console.error('추천 계산 실패:', error);
+        toast.error('추천 계산에 실패했습니다: ' + error.message);
+      } finally {
+        const btnRecommend = $('#btnRecommend');
+        btnRecommend.disabled = false;
+        btnRecommend.textContent = '🎯 추천 계산';
+      }
+    };
+
+    // 추천 결과 렌더링
+    function renderRecommendations(result) {
+      const table = $('#tblRecs');
+      const thead = table.querySelector('thead');
+      const tbody = table.querySelector('tbody');
+
+      // 헤더
+      thead.innerHTML = `
+        <tr>
+          <th>선택</th>
+          <th>점수</th>
+          <th>성명</th>
+          <th>보호구분</th>
+          <th>행정동</th>
+          <th>요청일</th>
+          <th>요청유형</th>
+          <th>사유</th>
+        </tr>
+      `;
+
+      // 바디
+      if (result.scored.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 40px; color: var(--muted);">추천 가능한 대상자가 없습니다</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = result.scored.map(rec => `
+        <tr>
+          <td>
+            <input type="checkbox"
+                   id="rec_${rec.bene_id}"
+                   data-beneficiary='${JSON.stringify(rec)}'
+                   onchange="toggleRecommendation(this)" />
+          </td>
+          <td>
+            <span class="score-badge">${rec.score}</span>
+          </td>
+          <td>${rec.name}</td>
+          <td>${rec.protection_class}</td>
+          <td>${rec.district}</td>
+          <td>${parseDate(rec.request_date)}</td>
+          <td>${CODES.types[rec.request_type] || rec.request_type}</td>
+          <td style="font-size: 12px;">${rec.reason.join(', ')}</td>
+        </tr>
+      `).join('');
+    }
+
+    // 추천 대상자 선택/해제
+    window.toggleRecommendation = function(checkbox) {
+      const beneficiary = JSON.parse(checkbox.dataset.beneficiary);
+
+      if (checkbox.checked) {
+        selectedAllocations.push(beneficiary);
+      } else {
+        selectedAllocations = selectedAllocations.filter(a => a.bene_id !== beneficiary.bene_id);
+      }
+
+      $('#selectedCount').textContent = selectedAllocations.length;
+      $('#btnFinalize').disabled = selectedAllocations.length === 0;
+
+      renderSelectedAllocations();
+    };
+
+    // 선택된 배정 렌더링
+    function renderSelectedAllocations() {
+      const table = $('#tblSelected');
+      const thead = table.querySelector('thead');
+      const tbody = table.querySelector('tbody');
+
+      thead.innerHTML = `
+        <tr>
+          <th>성명</th>
+          <th>보호구분</th>
+          <th>행정동</th>
+          <th>점수</th>
+          <th>삭제</th>
+        </tr>
+      `;
+
+      if (selectedAllocations.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 20px; color: var(--muted);">선택된 대상자가 없습니다</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = selectedAllocations.map(alloc => `
+        <tr>
+          <td>${alloc.name}</td>
+          <td>${alloc.protection_class}</td>
+          <td>${alloc.district}</td>
+          <td><span class="score-badge">${alloc.score}</span></td>
+          <td>
+            <button class="btn btn-icon danger" onclick="removeSelectedAllocation(${alloc.bene_id})" title="제거">
+              ❌
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // 선택된 배정 제거
+    window.removeSelectedAllocation = function(beneId) {
+      selectedAllocations = selectedAllocations.filter(a => a.bene_id !== beneId);
+
+      // 체크박스도 해제
+      const checkbox = $(`#rec_${beneId}`);
+      if (checkbox) checkbox.checked = false;
+
+      $('#selectedCount').textContent = selectedAllocations.length;
+      $('#btnFinalize').disabled = selectedAllocations.length === 0;
+
+      renderSelectedAllocations();
+    };
+
+    // 배정 확정
+    window.finalizeAllocations = async function() {
+      if (selectedAllocations.length === 0) {
+        toast.warning('선택된 대상자가 없습니다');
+        return;
+      }
+
+      const resourceId = $('#matchResSelect').value;
+      if (!resourceId) {
+        toast.error('자원 선택 오류');
+        return;
+      }
+
+      try {
+        const resources = await ResourceManager.getAll();
+        const resource = resources.find(r => r.resource_id === Number(resourceId));
+
+        if (!resource) {
+          toast.error('선택한 자원을 찾을 수 없습니다');
+          return;
+        }
+
+        const btnFinalize = $('#btnFinalize');
+        btnFinalize.disabled = true;
+        btnFinalize.textContent = '처리 중...';
+
+        // 각 선택된 대상자에 대해 배부 기록 생성 및 해결여부 업데이트
+        for (const beneficiary of selectedAllocations) {
+          // 배부 기록 생성 (AllocationManager.create가 자동으로 자원 수량을 업데이트함)
+          await AllocationManager.create({
+            allocate_month: ym(),
+            allocate_date: todayStr(),
+            name: beneficiary.name,
+            protection_class: beneficiary.protection_class,
+            district: beneficiary.district,
+            type: resource.type,
+            category: resource.category,
+            description: resource.description,
+            unit_price: resource.unit_price,
+            quantity: 1, // 기본 1개씩 배정
+            donor_name: resource.donor_name,
+            resource_id: resource.resource_id
+          });
+
+          // 대상자의 해결여부를 'Y'로 업데이트
+          await BeneficiaryManager.update(beneficiary.bene_id, {
+            ...beneficiary,
+            solved: 'Y'
+          });
+        }
+
+        // 자원의 배정 수량 업데이트는 AllocationManager.create에서 자동으로 처리되므로 제거
+
+        toast.success(`${selectedAllocations.length}명에게 자원을 배정했습니다`);
+
+        // 초기화
+        selectedAllocations = [];
+        $('#matchResSelect').value = '';
+        $('#remainQty').textContent = '-';
+        $('#selectedCount').textContent = '0';
+        $('#tblRecs tbody').innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 40px; color: var(--muted);">자원을 선택한 뒤 "추천 계산"을 클릭하세요.</td></tr>';
+        renderSelectedAllocations();
+
+        // 전체 데이터 새로고침
+        await refreshAll();
+      } catch (error) {
+        console.error('배정 확정 실패:', error);
+        toast.error('배정 확정에 실패했습니다: ' + error.message);
+      } finally {
+        const btnFinalize = $('#btnFinalize');
+        btnFinalize.disabled = false;
+        btnFinalize.textContent = '✅ 배정 확정';
+      }
+    };
+
+    /******************
+     * 앱 초기화
+     ******************/
+    let nav;
+
+    /******************
+     * 설정 관리 함수
+     ******************/
+    
+    // 설정 모달 열기
+    function openSettingsModal() {
+      console.log('openSettingsModal 호출됨');
+      
+      try {
+        const modal = document.getElementById('settingsModal');
+        console.log('modal element:', modal);
+        if (!modal) {
+          console.error('settingsModal 요소를 찾을 수 없습니다');
+          alert('설정 모달을 찾을 수 없습니다');
+          return;
+        }
+        
+        console.log('설정 모달 열기 시도...');
+        // 현재 설정 로드
+        loadCurrentSettings();
+        modal.classList.remove('hidden');
+        console.log('설정 모달이 열렸습니다');
+        
+      } catch (error) {
+        console.error('설정 모달 열기 오류:', error);
+        alert('오류: ' + error.message);
+      }
+    }
+
+    // 설정 모달 닫기
+    function closeSettingsModal() {
+      const modal = $('#settingsModal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+    }
+
+    // 현재 설정 로드
+    async function loadCurrentSettings() {
+      try {
+        const settings = await loadSettings();
+        
+        // 테마 설정
+        const theme = localStorage.getItem('theme') || 'dark';
+        const themeSelect = $('#themeSelect');
+        if (themeSelect) {
+          themeSelect.value = theme;
+        }
+        
+        // 추천 시스템 설정
+        const cooldownMonths = $('#cooldownMonths');
+        const maxMonthlyAllocations = $('#maxMonthlyAllocations');
+        
+        if (cooldownMonths) {
+          cooldownMonths.value = settings.cooldownMonths || 3;
+        }
+        if (maxMonthlyAllocations) {
+          maxMonthlyAllocations.value = settings.maxMonthlyAllocations || 2;
+        }
+      } catch (error) {
+        console.error('설정 로드 오류:', error);
+        toast.error('설정을 로드할 수 없습니다');
+      }
+    }
+
+    // 설정 저장
+    async function saveSettings() {
+      try {
+        const themeSelect = $('#themeSelect');
+        const cooldownMonths = $('#cooldownMonths');
+        const maxMonthlyAllocations = $('#maxMonthlyAllocations');
+        
+        if (!themeSelect || !cooldownMonths || !maxMonthlyAllocations) {
+          throw new Error('설정 요소를 찾을 수 없습니다');
+        }
+        
+        // 테마 적용
+        const selectedTheme = themeSelect.value;
+        applyTheme(selectedTheme);
+        localStorage.setItem('theme', selectedTheme);
+        
+        // 추천 시스템 설정 저장
+        const newSettings = {
+          cooldownMonths: parseInt(cooldownMonths.value) || 3,
+          maxMonthlyAllocations: parseInt(maxMonthlyAllocations.value) || 2
+        };
+        
+        const tx = db.tx(['settings'], 'readwrite');
+        const store = tx.objectStore('settings');
+        await store.put({
+          key: 'main',
+          value: { ...DEFAULT_SETTINGS, ...newSettings }
+        });
+        
+        toast.success('설정이 저장되었습니다');
+        closeSettingsModal();
+        
+      } catch (error) {
+        console.error('설정 저장 오류:', error);
+        toast.error('설정 저장에 실패했습니다');
+      }
+    }
+
+    // 테마 적용
+    function applyTheme(theme) {
+      const root = document.documentElement;
+      if (theme === 'light') {
+        root.setAttribute('data-theme', 'light');
+      } else {
+        root.removeAttribute('data-theme');
+      }
+    }
+
+    // 전체 데이터 내보내기
+    async function exportAllData() {
+      try {
+        const data = {
+          beneficiaries: await db.getAll('beneficiaries'),
+          resources: await db.getAll('resources'),
+          allocations: await db.getAll('allocations'),
+          donors: await db.getAll('donors'),
+          settings: await db.getAll('settings'),
+          exportDate: new Date().toISOString(),
+          version: VERSION
+        };
+        
+        const blob = new Blob([JSON.stringify(data, null, 2)], {
+          type: 'application/json'
+        });
+        
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `sharing_happiness_backup_${todayStr().replace(/-/g, '')}.json`;
+        a.click();
+        
+        URL.revokeObjectURL(url);
+        toast.success('데이터 내보내기가 완료되었습니다');
+        
+      } catch (error) {
+        console.error('데이터 내보내기 오류:', error);
+        toast.error('데이터 내보내기에 실패했습니다');
+      }
+    }
+
+    // 시스템 초기화 확인
+    function confirmSystemReset() {
+      const firstConfirm = confirm('⚠️ 시스템 초기화 ⚠️\n\n정말로 모든 데이터를 삭제하시겠습니까?\n\n- 대상자 데이터\n- 자원 데이터\n- 배부 현황\n- 관리자 설정\n\n이 작업은 되돌릴 수 없습니다.');
+
+      if (firstConfirm) {
+        const secondConfirm = confirm('⚠️ 최종 확인 ⚠️\n\n시스템의 모든 데이터가 영구적으로 삭제됩니다.\n계속하시겠습니까?');
+
+        if (secondConfirm) {
+          resetSystemData();
+        }
+      }
+    }
+
+    // 기존 함수명 유지 (하위 호환성)
+    function confirmDataReset() {
+      confirmSystemReset();
+    }
+
+    // 시스템 데이터 초기화 실행
+    async function resetSystemData() {
+      const progressToast = document.createElement('div');
+      progressToast.className = 'toast info';
+      progressToast.textContent = '시스템 초기화 진행중...';
+      $('#toastContainer').appendChild(progressToast);
+
+      try {
+        // 모든 데이터 스토어 초기화
+        const stores = ['beneficiaries', 'resources', 'allocations', 'donors', 'settings', 'audit'];
+        const tx = db.tx(stores, 'readwrite');
+
+        for (const storeName of stores) {
+          const store = tx.objectStore(storeName);
+          await store.clear();
+        }
+
+        // 로컬스토리지의 테마 설정도 초기화
+        localStorage.removeItem('theme');
+
+        // 초기화 완료 토스트 제거
+        if (progressToast.parentNode) {
+          progressToast.parentNode.removeChild(progressToast);
+        }
+
+        toast.success('시스템 초기화가 완료되었습니다.\n페이지를 새로고침합니다.');
+
+        // 2초 후 페이지 새로고침
+        setTimeout(() => {
+          location.reload();
+        }, 2000);
+
+      } catch (error) {
+        console.error('시스템 초기화 실패:', error);
+
+        // 진행중 토스트 제거
+        if (progressToast.parentNode) {
+          progressToast.parentNode.removeChild(progressToast);
+        }
+
+        toast.error('시스템 초기화에 실패했습니다.\n' + error.message);
+      }
+    }
+
+    // 기존 함수명 유지 (하위 호환성)
+    async function resetAllData() {
+      await resetSystemData();
+    }
+
+    // 전역 스코프에서 접근 가능하도록 설정
+    window.openAdminAuthModal = openAdminAuthModal;
+    window.closeAdminAuthModal = closeAdminAuthModal;
+    window.authenticateAdmin = authenticateAdmin;
+    window.openSettingsModal = openSettingsModal;
+    window.closeSettingsModal = closeSettingsModal;
+    window.changeAdminPassword = changeAdminPassword;
+    window.resetAdminPassword = resetAdminPassword;
+    window.saveSettings = saveSettings;
+    window.exportAllData = exportAllData;
+    window.confirmSystemReset = confirmSystemReset;
+    window.confirmDataReset = confirmDataReset;
+    
+    // 테스트 함수
+    window.testSettings = function() {
+      alert('설정 기능 테스트 중...');
+      openSettingsModal();
+    };
+
+    // 앱 초기화 함수
+    async function initializeApp() {
+      console.log('앱 초기화 시작');
+      
+      // 저장된 테마 로드 및 적용
+      const savedTheme = localStorage.getItem('theme') || 'dark';
+      applyTheme(savedTheme);
+      
+      $('#today').textContent = todayStr();
+      setLibStatus();
+
+      try {
+        console.log('데이터베이스 연결 중...');
+        await db.open();
+
+        console.log('NavigationManager 초기화 중...');
+        nav = new NavigationManager();
+
+        console.log('이벤트 리스너 설정 중...');
+        setupEventListeners();
+
+        console.log('Excel 파일 핸들러 설정 중...');
+        setupFileHandlers();
+
+        console.log('데이터 새로고침 중...');
+        await refreshAll();
+
+        console.log('시스템 초기화 완료');
+
+        // 디버깅용 수동 테스트 함수를 전역에 등록
+        window.testNavigation = function() {
+          console.log('=== 네비게이션 테스트 ===');
+          console.log('nav 객체:', nav);
+          console.log('현재 뷰:', nav?.currentView);
+
+          const navLinks = document.querySelectorAll('.nav-link');
+          console.log('네비게이션 링크 개수:', navLinks.length);
+          navLinks.forEach((link, i) => {
+            console.log(`링크 ${i}:`, link.getAttribute('data-view'), link.textContent.trim());
+          });
+
+          const sections = document.querySelectorAll('main > section');
+          console.log('섹션 개수:', sections.length);
+          sections.forEach((section, i) => {
+            console.log(`섹션 ${i}:`, section.id, section.classList.contains('hidden') ? '숨김' : '표시됨');
+          });
+        };
+
+        // 수동 뷰 전환 함수
+        window.switchView = function(viewName) {
+          console.log('수동 뷰 전환 시도:', viewName);
+          if (nav) {
+            nav.showView(viewName);
+          } else {
+            console.error('nav 객체가 없습니다!');
+          }
+        };
+
+        toast.success('시스템이 준비되었습니다');
+      } catch (error) {
+        console.error('앱 초기화 실패:', error);
+        toast.error('시스템 초기화에 실패했습니다');
+      }
+    }
+
+    // 이벤트 리스너 설정 함수
+    function setupEventListeners() {
+      // 필터 이벤트 리스너들
+      const beneSearch = $('#beneSearch');
+      const beneFilterProtection = $('#beneFilterProtection');
+      const beneFilterSolved = $('#beneFilterSolved');
+      const resType = $('#resType');
+      const resCategory = $('#resCategory');
+      const resSearch = $('#resSearch');
+      const allocFilterMonth = $('#allocFilterMonth');
+      const allocFilterType = $('#allocFilterType');
+      const allocSearch = $('#allocSearch');
+
+      if (beneSearch) {
+        beneSearch.addEventListener('input', debounce(() => {
+          if (nav) nav.renderBeneficiaries();
+        }, CONFIG.DEBOUNCE_DELAY));
+      }
+
+      if (beneFilterProtection) {
+        beneFilterProtection.addEventListener('change', () => {
+          if (nav) nav.renderBeneficiaries();
+        });
+      }
+
+      if (beneFilterSolved) {
+        beneFilterSolved.addEventListener('change', () => {
+          if (nav) nav.renderBeneficiaries();
+        });
+      }
+
+      if (resType) {
+        resType.addEventListener('change', () => {
+          if (resCategory) {
+            fillCategoryOptions(resCategory, resType.value);
+          }
+          if (nav) nav.renderResources();
+        });
+      }
+
+      if (resCategory) {
+        resCategory.addEventListener('change', () => {
+          if (nav) nav.renderResources();
+        });
+      }
+
+      if (resSearch) {
+        resSearch.addEventListener('input', debounce(() => {
+          if (nav) nav.renderResources();
+        }, CONFIG.DEBOUNCE_DELAY));
+      }
+
+      if (allocFilterMonth) {
+        allocFilterMonth.addEventListener('input', debounce(() => {
+          if (nav) nav.renderAllocations();
+        }, CONFIG.DEBOUNCE_DELAY));
+      }
+
+      if (allocFilterType) {
+        allocFilterType.addEventListener('change', () => {
+          if (nav) nav.renderAllocations();
+        });
+      }
+
+      if (allocSearch) {
+        allocSearch.addEventListener('input', debounce(() => {
+          if (nav) nav.renderAllocations();
+        }, CONFIG.DEBOUNCE_DELAY));
+      }
+
+      // 자동 계산 이벤트 설정
+      setupCalculationEvents();
+
+      // 추천 계산 관련 이벤트 설정
+      setupMatchingEvents();
+
+      // 설정 버튼 이벤트 - 관리자 인증부터 시작
+      const btnSettings = $('#btnSettings');
+      if (btnSettings) {
+        btnSettings.addEventListener('click', function(e) {
+          e.preventDefault();
+          openAdminAuthModal();
+        });
+      }
+    }
+
+    // 자동 계산 이벤트 설정 함수
+    function setupCalculationEvents() {
+      // 자원 모달 자동 계산
+      const resUnitPrice = $('#resUnitPrice');
+      const resQuantity = $('#resQuantity');
+      const resAmount = $('#resAmount');
+
+      if (resUnitPrice && resQuantity && resAmount) {
+        [resUnitPrice, resQuantity].forEach(element => {
+          element.addEventListener('input', () => {
+            const unitPrice = toNum(resUnitPrice.value);
+            const quantity = toNum(resQuantity.value);
+            resAmount.value = unitPrice * quantity;
+          });
+        });
+      }
+
+      // 배부 모달 자동 계산
+      const allocUnitPrice = $('#allocUnitPrice');
+      const allocQuantity = $('#allocQuantity');
+      const allocAmount = $('#allocAmount');
+
+      if (allocUnitPrice && allocQuantity && allocAmount) {
+        [allocUnitPrice, allocQuantity].forEach(element => {
+          element.addEventListener('input', () => {
+            const unitPrice = toNum(allocUnitPrice.value);
+            const quantity = toNum(allocQuantity.value);
+            allocAmount.value = unitPrice * quantity;
+          });
+        });
+      }
+    }
+
+    // 추천 계산 관련 이벤트 설정
+    function setupMatchingEvents() {
+      const btnRecommend = $('#btnRecommend');
+      const btnFinalize = $('#btnFinalize');
+
+      if (btnRecommend) {
+        btnRecommend.addEventListener('click', calculateRecommendations);
+      }
+
+      if (btnFinalize) {
+        btnFinalize.addEventListener('click', finalizeAllocations);
+      }
+
+      // 초기 선택된 배정 테이블 렌더링
+      renderSelectedAllocations();
+    }
+
+    /******************
+     * Excel 파일 처리 기능
+     ******************/
+    
+    // Excel 파일 읽기
+    async function readExcelFile(file) {
+      try {
+        if (!window.XLSX) {
+          throw new Error('SheetJS 라이브러리가 로드되지 않았습니다. ./assets/libs/xlsx.full.min.js 파일을 확인해주세요.');
+        }
+
+        const data = await file.arrayBuffer();
+        const workbook = XLSX.read(data, { type: 'array' });
+        const result = {};
+
+        // 각 시트 처리
+        workbook.SheetNames.forEach(sheetName => {
+          const worksheet = workbook.Sheets[sheetName];
+          const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+          
+          if (jsonData.length > 0) {
+            result[sheetName] = {
+              headers: jsonData[0],
+              rows: jsonData.slice(1)
+            };
+          }
+        });
+
+        return result;
+      } catch (error) {
+        console.error('Excel 파일 읽기 오류:', error);
+        throw new Error(`Excel 파일을 읽는 중 오류가 발생했습니다: ${error.message}`);
+      }
+    }
+
+    // 유형명/코드를 내부 표준 코드로 변환
+    function normalizeTypeCode(value) {
+      if (value == null) return '';
+      const raw = String(value).trim();
+      if (!raw) return '';
+      if (CODES.types[raw]) return raw;
+      const reverseMap = {
+        '식사식품지원': 'MF',
+        '식사식품': 'MF',
+        '주거관련지원': 'HS',
+        '주거': 'HS',
+        '현금상품권지원': 'CS',
+        '현금/상품권': 'CS',
+        '생필품지원': 'ES',
+        '생필품': 'ES',
+        '의료관련지원': 'MD',
+        '의료': 'MD',
+        '기타서비스지원': 'OS',
+        '기타서비스': 'OS'
+      };
+      return reverseMap[raw] || raw;
+    }
+
+    function normalizeMonthValue(monthValue, dateValue) {
+      if (monthValue != null && monthValue !== '') {
+        const normalizedDate = normalizeExcelDate(monthValue);
+        if (normalizedDate && normalizedDate.length >= 7) {
+          return normalizedDate.slice(0, 7);
+        }
+      }
+      return dateValue ? ym(dateValue) : ym();
+    }
+
+    function mapRowByHeaders(headers, row, headerMap) {
+      const data = {};
+      (headers || []).forEach((header, index) => {
+        const cleanHeader = String(header ?? '').trim();
+        const field = headerMap[cleanHeader];
+        if (field && row[index] !== undefined && row[index] !== null && row[index] !== '') {
+          data[field] = row[index];
+        }
+      });
+      return data;
+    }
+
+    // Excel 데이터를 대상자 형식으로 변환
+    function normalizeBeneficiaryData(headers, row) {
+      const headerMap = {
+        '성명': 'name',
+        '보호구분': 'protection_class',
+        '행정동': 'district',
+        '요청월': 'request_month',
+        '요청일': 'request_date',
+        '요청유형': 'request_type',
+        '세부요청내용': 'request_detail',
+        '해결여부': 'solved'
+      };
+
+      const data = mapRowByHeaders(headers, row, headerMap);
+      if (data.request_date !== undefined) {
+        data.request_date = normalizeExcelDate(data.request_date);
+      }
+      data.request_month = normalizeMonthValue(data.request_month, data.request_date);
+      if (data.request_type !== undefined) {
+        data.request_type = normalizeTypeCode(data.request_type);
+      }
+      if (data.solved !== undefined) {
+        const solvedRaw = String(data.solved).trim().toUpperCase();
+        data.solved = (solvedRaw === 'Y' || solvedRaw === '해결됨') ? 'Y' : 'N';
+      }
+      return data;
+    }
+
+    // Excel 데이터를 자원 형식으로 변환
+    function normalizeResourceData(headers, row) {
+      const headerMap = {
+        '기탁자성명': 'donor_name',
+        '기탁자연락처': 'donor_phone',
+        '기탁자주소': 'donor_addr',
+        '기탁월': 'donate_month',
+        '기탁일': 'donate_date',
+        '자원유형': 'type',
+        '자원분류': 'category',
+        '자원내용': 'description',
+        '단가': 'unit_price',
+        '수량': 'quantity',
+        '총수량': 'quantity'
+      };
+
+      const data = mapRowByHeaders(headers, row, headerMap);
+      if (data.donate_date !== undefined) {
+        data.donate_date = normalizeExcelDate(data.donate_date);
+      }
+      data.donate_month = normalizeMonthValue(data.donate_month, data.donate_date);
+      if (data.type !== undefined) {
+        data.type = normalizeTypeCode(data.type);
+      }
+      return data;
+    }
+
+    // Excel 데이터를 배부 형식으로 변환
+    function normalizeAllocationData(headers, row) {
+      const headerMap = {
+        '배부월': 'allocate_month',
+        '배부일': 'allocate_date',
+        '성명': 'name',
+        '보호구분': 'protection_class',
+        '행정동': 'district',
+        '자원유형': 'type',
+        '자원분류': 'category',
+        '자원내용': 'description',
+        '단가': 'unit_price',
+        '수량': 'quantity',
+        '기탁자성명': 'donor_name'
+      };
+
+      const data = mapRowByHeaders(headers, row, headerMap);
+      if (data.allocate_date !== undefined) {
+        data.allocate_date = normalizeExcelDate(data.allocate_date);
+      }
+      data.allocate_month = normalizeMonthValue(data.allocate_month, data.allocate_date);
+      if (data.type !== undefined) {
+        data.type = normalizeTypeCode(data.type);
+      }
+      return data;
+    }
+
+    // Excel 파일 내보내기
+    function exportToExcel(data, filename) {
+      try {
+        if (!window.XLSX) {
+          throw new Error('SheetJS 라이브러리가 로드되지 않았습니다.');
+        }
+
+        const workbook = XLSX.utils.book_new();
+        
+        Object.keys(data).forEach(sheetName => {
+          const worksheet = XLSX.utils.aoa_to_sheet(data[sheetName]);
+          XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+        });
+
+        XLSX.writeFile(workbook, filename);
+        toast.success(`${filename} 파일이 다운로드되었습니다.`);
+      } catch (error) {
+        console.error('Excel 내보내기 오류:', error);
+        toast.error('Excel 파일 내보내기에 실패했습니다.');
+      }
+    }
+
+    // 대상자 데이터를 Excel 형식으로 변환
+    function beneficiariesToExcelData(beneficiaries) {
+      const headers = ['성명', '보호구분', '행정동', '요청월', '요청일', '요청유형', '세부요청내용', '해결여부'];
+      const rows = beneficiaries.map(b => [
+        b.name || '',
+        b.protection_class || '',
+        b.district || '',
+        b.request_month || '',
+        b.request_date || '',
+        CODES.types[b.request_type] || b.request_type || '',
+        b.request_detail || '',
+        b.solved || 'N'
+      ]);
+      
+      return [headers, ...rows];
+    }
+
+    // 자원 데이터를 Excel 형식으로 변환
+    function resourcesToExcelData(resources) {
+      const headers = ['기탁자성명', '기탁자연락처', '기탁자주소', '기탁월', '기탁일', 
+                       '자원유형', '자원분류', '자원내용', '단가', '수량', '총액'];
+      const rows = resources.map(r => [
+        r.donor_name || '',
+        r.donor_phone || '',
+        r.donor_addr || '',
+        r.donate_month || '',
+        r.donate_date || '',
+        CODES.types[r.type] || r.type || '',
+        r.category || '',
+        r.description || '',
+        r.unit_price || 0,
+        r.quantity_total || 0,
+        r.amount_total || 0
+      ]);
+      
+      return [headers, ...rows];
+    }
+
+    // 배부 데이터를 Excel 형식으로 변환
+    function allocationsToExcelData(allocations) {
+      const headers = ['배부월', '배부일', '성명', '보호구분', '행정동', 
+                       '자원유형', '자원분류', '자원내용', '단가', '수량', '총액', '기탁자성명'];
+      const rows = allocations.map(a => [
+        a.allocate_month || '',
+        a.allocate_date || '',
+        a.name || '',
+        a.protection_class || '',
+        a.district || '',
+        CODES.types[a.type] || a.type || '',
+        a.category || '',
+        a.description || '',
+        a.unit_price || 0,
+        a.quantity || 0,
+        a.amount || 0,
+        a.donor_name || ''
+      ]);
+      
+      return [headers, ...rows];
+    }
+
+    /******************
+     * Excel 이벤트 핸들러
+     ******************/
+    
+    // 메뉴별 가져오기 버튼과 파일 입력 연결
+    function bindImportButton(buttonSelector, targetType) {
+      const btn = $(buttonSelector);
+      if (!btn) return;
+
+      const hiddenInput = document.createElement('input');
+      hiddenInput.type = 'file';
+      hiddenInput.accept = '.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel';
+      hiddenInput.className = 'hidden';
+      btn.parentElement?.appendChild(hiddenInput);
+
+      btn.addEventListener('click', () => {
+        hiddenInput.click();
+      });
+
+      hiddenInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length > 0) {
+          await processExcelFiles(files, targetType);
+        }
+        e.target.value = '';
+      });
+    }
+
+    // 파일 드래그 앤 드롭 처리
+    function setupFileHandlers() {
+      const dndZone = $('#dndGlobal');
+      const fileInput = $('#fileGlobal');
+      const fileSelectBtn = $('#fileSelectBtn');
+
+      if (dndZone && fileInput) {
+        // 드래그 오버 이벤트
+        dndZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dndZone.classList.add('drag-over');
+        });
+
+        dndZone.addEventListener('dragleave', () => {
+          dndZone.classList.remove('drag-over');
+        });
+
+        // 드롭 이벤트
+        dndZone.addEventListener('drop', async (e) => {
+          e.preventDefault();
+          dndZone.classList.remove('drag-over');
+          
+          const files = Array.from(e.dataTransfer.files);
+          const excelFiles = files.filter(file => 
+            file.name.toLowerCase().endsWith('.xlsx') || 
+            file.name.toLowerCase().endsWith('.xls')
+          );
+
+          if (excelFiles.length > 0) {
+            await processExcelFiles(excelFiles);
+          } else {
+            toast.warning('Excel 파일(.xlsx, .xls)만 업로드할 수 있습니다.');
+          }
+        });
+
+        // 클릭으로 파일 선택
+        dndZone.addEventListener('click', () => {
+          fileInput.click();
+        });
+
+        // 파일 선택 처리
+        fileInput.addEventListener('change', async (e) => {
+          const files = Array.from(e.target.files);
+          if (files.length > 0) {
+            await processExcelFiles(files);
+          }
+          e.target.value = ''; // 파일 선택 초기화
+        });
+      }
+
+      if (fileSelectBtn) {
+        fileSelectBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          fileInput?.click();
+        });
+      }
+
+      // 각 메뉴 가져오기 버튼 이벤트
+      bindImportButton('#btnBeneImport', 'beneficiaries');
+      bindImportButton('#btnResImport', 'resources');
+      bindImportButton('#btnAllocImport', 'allocations');
+
+      // 내보내기 버튼 이벤트
+      const btnBeneExport = $('#btnBeneExport');
+      const btnResExport = $('#btnResExport');
+      const btnAllocExport = $('#btnAllocExport');
+
+      if (btnBeneExport) {
+        btnBeneExport.addEventListener('click', exportBeneficiaries);
+      }
+      if (btnResExport) {
+        btnResExport.addEventListener('click', exportResources);
+      }
+      if (btnAllocExport) {
+        btnAllocExport.addEventListener('click', exportAllocations);
+      }
+    }
+
+    // 시트 이름 및 헤더 기반 데이터 유형 판별
+    function detectSheetType(sheetName, sheet) {
+      const lower = String(sheetName || '').toLowerCase();
+      if (lower.includes('beneficiar') || String(sheetName).includes('대상자')) {
+        return 'beneficiaries';
+      }
+      if (lower.includes('resource') || String(sheetName).includes('자원')) {
+        return 'resources';
+      }
+      if (lower.includes('allocation') || String(sheetName).includes('배부')) {
+        return 'allocations';
+      }
+
+      const headers = (sheet?.headers || []).map(h => String(h ?? '').trim());
+      if (headers.includes('배부일') || headers.includes('배부월')) {
+        return 'allocations';
+      }
+      if (headers.includes('기탁자성명') || headers.includes('기탁일') || headers.includes('기탁월')) {
+        return 'resources';
+      }
+      if (headers.includes('요청일') || headers.includes('요청월') || headers.includes('요청유형') || headers.includes('세부요청내용')) {
+        return 'beneficiaries';
+      }
+      return null;
+    }
+
+    // Excel 파일 처리
+    async function processExcelFiles(files, targetType = null) {
+      const excelFiles = Array.from(files).filter(file => {
+        const lowerName = file.name.toLowerCase();
+        return lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls');
+      });
+
+      if (excelFiles.length === 0) {
+        toast.warning('Excel 파일(.xlsx, .xls)만 업로드할 수 있습니다.');
+        return;
+      }
+
+      try {
+        for (const file of excelFiles) {
+          toast.show(`${file.name} 파일을 처리 중입니다...`, 'info');
+          
+          const excelData = await readExcelFile(file);
+          await importExcelData(excelData, targetType);
+          
+          toast.success(`${file.name} 파일이 성공적으로 가져와졌습니다.`);
+        }
+        
+        await refreshAll();
+      } catch (error) {
+        console.error('파일 처리 오류:', error);
+        toast.error(error.message || '파일 처리 중 오류가 발생했습니다.');
+      }
+    }
+
+    // Excel 데이터 가져오기
+    async function importExcelData(excelData, targetType = null) {
+      const sheets = Object.keys(excelData);
+      if (sheets.length === 0) {
+        throw new Error('Excel 파일에 가져올 데이터가 없습니다.');
+      }
+
+      const importers = {
+        beneficiaries: importBeneficiaryData,
+        resources: importResourceData,
+        allocations: importAllocationData
+      };
+      const typeLabels = {
+        beneficiaries: '대상자',
+        resources: '자원',
+        allocations: '배부'
+      };
+
+      let importedSheetCount = 0;
+
+      for (const sheetName of sheets) {
+        const sheet = excelData[sheetName];
+        const detectedType = detectSheetType(sheetName, sheet);
+        const resolvedType = targetType
+          ? ((detectedType === null || detectedType === targetType) ? targetType : null)
+          : detectedType;
+
+        if (resolvedType && importers[resolvedType]) {
+          await importers[resolvedType](sheet);
+          importedSheetCount++;
+        }
+      }
+
+      if (importedSheetCount === 0) {
+        if (targetType && typeLabels[targetType]) {
+          throw new Error(`${typeLabels[targetType]} 데이터 시트를 찾을 수 없습니다. 올바른 ${typeLabels[targetType]} Excel 파일을 선택해주세요.`);
+        }
+        throw new Error('지원하는 시트(Beneficiaries/대상자, Resources/자원, Allocations/배부)를 찾을 수 없습니다.');
+      }
+    }
+
+    async function importSheetRows(sheet, normalizeFn, createFn, label) {
+      const { headers, rows } = sheet;
+      let successCount = 0;
+      let errorCount = 0;
+
+      for (const row of rows) {
+        if (Array.isArray(row) && row.some(cell => cell !== undefined && cell !== null && String(cell).trim() !== '')) {
+          try {
+            const data = normalizeFn(headers, row);
+            await createFn(data, { silent: true });
+            successCount++;
+          } catch (error) {
+            console.error(`${label} 데이터 오류:`, error);
+            errorCount++;
+          }
+        }
+      }
+
+      if (successCount > 0) {
+        toast.success(`${label} ${successCount}건 가져오기 완료 (오류: ${errorCount}건)`);
+      } else {
+        toast.error(`${label} 데이터 가져오기에 실패했습니다 (오류: ${errorCount}건)`);
+      }
+      return { successCount, errorCount };
+    }
+
+    // 대상자 데이터 가져오기
+    async function importBeneficiaryData(sheet) {
+      return importSheetRows(
+        sheet,
+        normalizeBeneficiaryData,
+        (data, opts) => BeneficiaryManager.create(data, opts),
+        '대상자'
+      );
+    }
+
+    // 자원 데이터 가져오기
+    async function importResourceData(sheet) {
+      return importSheetRows(
+        sheet,
+        normalizeResourceData,
+        (data, opts) => ResourceManager.create(data, opts),
+        '자원'
+      );
+    }
+
+    // 배부 데이터 가져오기
+    async function importAllocationData(sheet) {
+      return importSheetRows(
+        sheet,
+        normalizeAllocationData,
+        (data, opts) => AllocationManager.create(data, opts),
+        '배부'
+      );
+    }
+
+    // 대상자 데이터 내보내기
+    async function exportBeneficiaries() {
+      try {
+        const beneficiaries = await BeneficiaryManager.getAll();
+        const excelData = {
+          '대상자': beneficiariesToExcelData(beneficiaries)
+        };
+        
+        const filename = `대상자_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        exportToExcel(excelData, filename);
+      } catch (error) {
+        console.error('대상자 내보내기 오류:', error);
+        toast.error('대상자 데이터 내보내기에 실패했습니다.');
+      }
+    }
+
+    // 자원 데이터 내보내기
+    async function exportResources() {
+      try {
+        const resources = await ResourceManager.getAll();
+        const excelData = {
+          '자원': resourcesToExcelData(resources)
+        };
+        
+        const filename = `자원_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        exportToExcel(excelData, filename);
+      } catch (error) {
+        console.error('자원 내보내기 오류:', error);
+        toast.error('자원 데이터 내보내기에 실패했습니다.');
+      }
+    }
+
+    // 배부 데이터 내보내기
+    async function exportAllocations() {
+      try {
+        const allocations = await AllocationManager.getAll();
+        const excelData = {
+          '배부': allocationsToExcelData(allocations)
+        };
+        
+        const filename = `배부_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        exportToExcel(excelData, filename);
+      } catch (error) {
+        console.error('배부 내보내기 오류:', error);
+        toast.error('배부 데이터 내보내기에 실패했습니다.');
+      }
+    }
+
+    // DOM 로드 완료 후 초기화
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initializeApp);
+    } else {
+      // DOM이 이미 로드된 경우
+      initializeApp();
+    }
+
+    // CSS 애니메이션 추가
+    const style = document.createElement('style');
+    style.textContent = `
+      @keyframes toastSlideOut {
+        to {
+          opacity: 0;
+          transform: translateX(100%);
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  </script>
+</body>
+</html>

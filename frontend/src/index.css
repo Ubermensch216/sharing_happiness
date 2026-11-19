@@ -1,0 +1,85 @@
+@import "tailwindcss";
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --bg: #fbf7ef; --surface: #fffdf8; --surface-2: #f4eee1; --line: #e3d9c4; --text: #2c2a26; --muted: #6a6357;
+  --accent: #c8472f; --accent-fg: #ffffff; --accent-soft: #fbe3dc; --sage: #4f7d59; --sage-soft: #dfeee2;
+  --warn: #8a5a0a; --danger: #b02a2a; --focus: #1d5fa8;
+  --t-MF: #8a5a0a; --t-MF-bg: #fdf0d3; --t-HS: #1d5fa8; --t-HS-bg: #e3eefb; --t-CS: #1f7a45; --t-CS-bg: #e0f3e7;
+  --t-ES: #6d3fb0; --t-ES-bg: #eee6fa; --t-MD: #b02a2a; --t-MD-bg: #fbe4e4; --t-OS: #4d5258; --t-OS-bg: #eceef0;
+  --prot-1: #fbe3dc; --prot-1-fg: #8f2a16; --prot-2: #fdf0d3; --prot-2-fg: #7a4e08; --prot-3: #eceef0; --prot-3-fg: #3f444a;
+  --shadow: 0 1px 2px rgb(60 40 10 / .08), 0 4px 14px rgb(60 40 10 / .06);
+  --shadow-lift: 0 12px 28px rgb(60 40 10 / .28);
+}
+[data-theme="dark"] {
+  --bg: #1b1916; --surface: #25221e; --surface-2: #2f2b26; --line: #433d34; --text: #f0ebe1; --muted: #b3a995;
+  --accent: #ef7a62; --accent-fg: #1b1916; --accent-soft: #4a2a22; --sage: #8fc09a; --sage-soft: #26382b;
+  --warn: #f0c06a; --danger: #ff8d85; --focus: #8fb9ee;
+  --t-MF: #f0c06a; --t-MF-bg: #3a2f17; --t-HS: #8fb9ee; --t-HS-bg: #1b2d44; --t-CS: #7fd3a0; --t-CS-bg: #1a3626;
+  --t-ES: #c2a3f0; --t-ES-bg: #2f2447; --t-MD: #ff9d95; --t-MD-bg: #43211f; --t-OS: #b9bec6; --t-OS-bg: #33363a;
+  --prot-1: #4a2a22; --prot-1-fg: #ffb4a3; --prot-2: #3a2f17; --prot-2-fg: #f0c06a; --prot-3: #33363a; --prot-3-fg: #c9ced6;
+  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 4px 14px rgb(0 0 0 / .3);
+  --shadow-lift: 0 12px 28px rgb(0 0 0 / .6);
+}
+
+html { font-size: 16px; }
+html[data-scale="0"] { font-size: 14.5px; }
+html[data-scale="2"] { font-size: 18.5px; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font-family: "Pretendard Variable", Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; word-break: keep-all;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+::selection { background: var(--accent-soft); }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 44px; padding: 0 1rem;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; cursor: pointer; transition: transform .12s, background .15s; }
+.btn:hover:not(:disabled) { background: var(--surface-2); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn-primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.btn-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn-sm { min-height: 36px; padding: 0 .7rem; font-size: .875rem; }
+.input { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 .75rem; background: var(--surface); width: 100%; }
+textarea.input { padding: .6rem .75rem; }
+.chip { display: inline-flex; align-items: center; gap: .25rem; border-radius: 999px; padding: .1rem .55rem; font-size: .78rem; font-weight: 600; background: var(--surface-2); border: 1px solid var(--line); white-space: nowrap; }
+
+/* 사람 카드 적합도 발광: --g 는 0~1 */
+.person-card { --g: 0; position: relative; transition: box-shadow .18s, background .18s, opacity .18s, transform .18s;
+  background: color-mix(in srgb, var(--sage) calc(var(--g) * 26%), var(--surface));
+  box-shadow: 0 0 0 calc(var(--g) * 3px) color-mix(in srgb, var(--sage) calc(var(--g) * 100%), transparent), var(--shadow); }
+.person-card.dim { opacity: .42; filter: grayscale(.6); }
+.person-card.over-ok { transform: scale(1.04); z-index: 5; box-shadow: 0 0 0 3px var(--sage), var(--shadow-lift); }
+.person-card.over-bad { box-shadow: 0 0 0 3px var(--warn), var(--shadow); }
+
+.deck-card.dragging-src { opacity: .35; }
+.lift { transform: rotate(3deg) scale(1.03); box-shadow: var(--shadow-lift); cursor: grabbing; }
+
+.proposal { border-style: dashed; border-width: 2px; }
+.sticker { animation: pop .38s cubic-bezier(.2, 1.4, .4, 1) both; }
+.appear { animation: appear .4s ease-out both; }
+.gauge > i { display: block; height: 100%; border-radius: inherit; transition: width .45s cubic-bezier(.2, .8, .2, 1); }
+.stamp { position: absolute; inset: auto 8px 8px auto; border: 3px solid var(--sage); color: var(--sage); border-radius: 8px;
+  padding: 0 .4rem; font-weight: 800; transform: rotate(-8deg); animation: pop .5s both; }
+.confetti { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+.confetti i { position: absolute; top: -10px; width: 9px; height: 14px; border-radius: 2px; animation: fall 2.4s linear forwards; }
+
+@keyframes pop { 0% { transform: scale(.4) translateY(-16px); opacity: 0 } 70% { transform: scale(1.12) } 100% { transform: scale(1); opacity: 1 } }
+@keyframes appear { from { opacity: 0; transform: translateY(8px) scale(.97) } to { opacity: 1; transform: none } }
+@keyframes fall { to { transform: translateY(105vh) rotate(540deg); opacity: .9 } }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent) } 100% { box-shadow: 0 0 0 12px transparent } }
+.pulse { animation: pulse-ring 1.4s infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  .lift { transform: none; }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+table.tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
+table.tbl th { text-align: left; font-weight: 700; padding: .55rem .6rem; background: var(--surface-2); position: sticky; top: 0; border-bottom: 1px solid var(--line); }
+table.tbl td { padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }

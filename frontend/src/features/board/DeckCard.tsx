@@ -1,0 +1,72 @@
+import { useDraggable, useDroppable } from '@dnd-kit/core'
+import { TYPE_META } from '../../design/tokens'
+import type { Candidate, ResourceCardData } from '../../types'
+import { TypeChip } from '../../components/ui'
+
+export function Gauge({ r }: { r: Pick<ResourceCardData, 'qty_total' | 'qty_allocated' | 'qty_drafted'> }) {
+  const t = Math.max(1, r.qty_total)
+  const a = (r.qty_allocated / t) * 100
+  const d = (r.qty_drafted / t) * 100
+  return (
+    <div className="gauge h-2 w-full overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }} role="img"
+      aria-label={`배부 ${r.qty_allocated}, 초안 ${r.qty_drafted}, 전체 ${r.qty_total}`}>
+      <div className="flex h-full">
+        <i style={{ width: `${a}%`, background: `var(--sage)` }} />
+        <i style={{ width: `${d}%`, background: 'repeating-linear-gradient(45deg, var(--accent) 0 4px, transparent 4px 8px)' }} />
+      </div>
+    </div>
+  )
+}
+
+export function DeckCardView({ r, lift, score, selected }: { r: ResourceCardData; lift?: boolean; score?: Candidate; selected?: boolean }) {
+  const t = TYPE_META[r.type]
+  const done = r.qty_free <= 0
+  return (
+    <div className={`card relative p-3 ${lift ? 'lift' : ''}`}
+      style={{ borderLeft: `6px solid var(--t-${r.type})`, outline: selected ? '3px solid var(--focus)' : undefined, background: done ? 'var(--surface-2)' : undefined }}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1 text-sm font-bold"><span aria-hidden>{t.icon}</span><span className="truncate">{r.description || r.category_label}</span></div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs" style={{ color: 'var(--muted)' }}>
+            <TypeChip type={r.type} label={r.category_label} />
+            {r.donor && <span className="truncate">{r.donor.name} 기탁</span>}
+          </div>
+        </div>
+        {score && (
+          <span className="chip shrink-0" style={{ background: score.eligible ? 'var(--sage-soft)' : 'var(--surface-2)', color: score.eligible ? 'var(--sage)' : 'var(--muted)' }}
+            title={score.violations.map(v => v.message).join(' / ')}>
+            {score.eligible ? `${Math.round(score.score)}점` : '🔒'}
+          </span>
+        )}
+      </div>
+      <div className="mt-2"><Gauge r={r} /></div>
+      <div className="mt-1 flex items-center justify-between text-xs">
+        <span className="font-semibold">남은 {r.qty_free} / {r.qty_total}</span>
+        <span className="flex items-center gap-1">
+          {r.review_reason && !r.expired && <span className="chip" title={r.review_reason} style={{ color: 'var(--warn)' }}>검토</span>}
+          {r.expiry_days !== null && (
+            <span className="chip" style={{ color: r.expired ? 'var(--danger)' : r.expiring_soon ? 'var(--warn)' : undefined }}>
+              ⏳ {r.expired ? '만료' : `D-${r.expiry_days}`}
+            </span>
+          )}
+        </span>
+      </div>
+      {done && <span className="stamp">완료</span>}
+    </div>
+  )
+}
+
+export function DeckCard({ r, selected, score, onSelect }: { r: ResourceCardData; selected: boolean; score?: Candidate; onSelect: () => void }) {
+  const drag = useDraggable({ id: `res-${r.id}`, data: { kind: 'resource', id: r.id } })
+  const drop = useDroppable({ id: `resdrop-${r.id}`, data: { kind: 'resdrop', id: r.id } })
+  const disabled = r.qty_free <= 0 || r.expired
+  return (
+    <div ref={el => { drag.setNodeRef(el); drop.setNodeRef(el) }} {...drag.attributes} {...drag.listeners}
+      aria-label={`${r.description} 자원 카드, 남은 수량 ${r.qty_free}. 스페이스로 집고 방향키로 사람 카드로 이동`}
+      className={`deck-card touch-none select-none ${drag.isDragging ? 'dragging-src' : ''} ${disabled ? 'opacity-70' : 'cursor-grab'}`}
+      style={{ outline: drop.isOver ? '3px solid var(--sage)' : undefined, borderRadius: 14 }}
+      onClick={onSelect}>
+      <DeckCardView r={r} selected={selected} score={score} />
+    </div>
+  )
+}

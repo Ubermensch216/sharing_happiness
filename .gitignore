@@ -1,0 +1,11 @@
+# 개인정보가 담긴 운영 데이터와 백업은 저장소에 올리지 않는다
+var/
+*.db
+*.db-wal
+*.db-shm
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/

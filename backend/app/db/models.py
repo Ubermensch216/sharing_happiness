@@ -1,0 +1,192 @@
+"""DB 스키마. 핵심: 사람(person) ≠ 요청(request), 모든 연결은 ID."""
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Person(Base):
+    __tablename__ = "person"
+    __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), index=True)
+    protection_class: Mapped[str] = mapped_column(String(20), default="일반")
+    district: Mapped[str] = mapped_column(String(40), default="")
+    birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    household_note: Mapped[str] = mapped_column(Text, default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    history_only: Mapped[bool] = mapped_column(default=False)  # 배부 이력에서만 발견되어 생성된 사람
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    requests: Mapped[list[Request]] = relationship(back_populates="person", cascade="all, delete-orphan")
+
+
+class Request(Base):
+    __tablename__ = "request"
+    __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
+    id: Mapped[int] = mapped_column(primary_key=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("person.id"), index=True)
+    type: Mapped[str] = mapped_column(String(2), index=True)
+    category: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    detail: Mapped[str] = mapped_column(Text, default="")
+    requested_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    month: Mapped[str] = mapped_column(String(7), default="", index=True)
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open|matched|fulfilled|closed
+    # --- AI 분석 결과 (원본 필드는 덮어쓰지 않음) ---
+    ai_status: Mapped[str] = mapped_column(String(12), default="none")  # none|pending|done|fallback|failed
+    ai_needs: Mapped[Any] = mapped_column(JSON, default=list)           # [{type,category,item}]
+    ai_urgency: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1~5
+    ai_tags: Mapped[Any] = mapped_column(JSON, default=list)
+    ai_summary: Mapped[str] = mapped_column(Text, default="")
+    ai_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ai_model: Mapped[str] = mapped_column(String(40), default="")
+    ai_version: Mapped[str] = mapped_column(String(10), default="")
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    review_reason: Mapped[str] = mapped_column(Text, default="")        # 비어 있지 않으면 AI 검토함 대상
+    reviewed: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    person: Mapped[Person] = relationship(back_populates="requests")
+
+
+class Donor(Base):
+    __tablename__ = "donor"
+    __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), index=True)
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    addr: Mapped[str] = mapped_column(String(200), default="")
+    district: Mapped[str] = mapped_column(String(40), default="")
+
+
+class Resource(Base):
+    __tablename__ = "resource"
+    __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
+    id: Mapped[int] = mapped_column(primary_key=True)
+    donor_id: Mapped[int | None] = mapped_column(ForeignKey("donor.id"), nullable=True, index=True)
+    type: Mapped[str] = mapped_column(String(2), index=True)
+    category: Mapped[str] = mapped_column(String(20), default="")
+    description: Mapped[str] = mapped_column(String(200), default="")
+    unit_price: Mapped[int] = mapped_column(Integer, default=0)
+    qty_total: Mapped[int] = mapped_column(Integer, default=0)
+    qty_allocated: Mapped[int] = mapped_column(Integer, default=0)  # 확정 배부 합계 캐시(트랜잭션 내 갱신)
+    expires_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    donated_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    month: Mapped[str] = mapped_column(String(7), default="", index=True)
+    ai_status: Mapped[str] = mapped_column(String(12), default="none")
+    ai_category: Mapped[str] = mapped_column(String(20), default="")   # AI/규칙이 제안한 분류(원본 category 불변)
+    ai_tags: Mapped[Any] = mapped_column(JSON, default=list)
+    ai_splittable: Mapped[bool] = mapped_column(default=True)
+    ai_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ai_model: Mapped[str] = mapped_column(String(40), default="")
+    ai_version: Mapped[str] = mapped_column(String(10), default="")
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    review_reason: Mapped[str] = mapped_column(Text, default="")
+    reviewed: Mapped[bool] = mapped_column(default=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)           # 낙관적 잠금
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    donor: Mapped[Donor | None] = relationship()
+
+    @property
+    def qty_remaining(self) -> int:
+        return max(0, self.qty_total - self.qty_allocated)
+
+
+class ProposalBatch(Base):
+    __tablename__ = "proposal_batch"
+    __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
+    id: Mapped[int] = mapped_column(primary_key=True)
+    params: Mapped[Any] = mapped_column(JSON, default=dict)
+    strategy: Mapped[float] = mapped_column(Float, default=0.5)
+    month: Mapped[str] = mapped_column(String(7), default="")
+    stats: Mapped[Any] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class Allocation(Base):
+    __tablename__ = "allocation"
+    __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
+    id: Mapped[int] = mapped_column(primary_key=True)
+    resource_id: Mapped[int | None] = mapped_column(ForeignKey("resource.id"), nullable=True, index=True)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("request.id"), nullable=True, index=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("person.id"), index=True)
+    # 이관·삭제에 대비한 스냅샷
+    type: Mapped[str] = mapped_column(String(2), index=True)
+    category: Mapped[str] = mapped_column(String(20), default="")
+    description: Mapped[str] = mapped_column(String(200), default="")
+    donor_name: Mapped[str] = mapped_column(String(60), default="")
+    qty: Mapped[int] = mapped_column(Integer, default=1)
+    unit_price: Mapped[int] = mapped_column(Integer, default=0)
+    amount: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(12), default="draft", index=True)  # draft|confirmed|delivered|cancelled
+    source: Mapped[str] = mapped_column(String(12), default="manual")             # manual|ai|ai_modified|import
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    score_breakdown: Mapped[Any] = mapped_column(JSON, default=dict)
+    reason_text: Mapped[str] = mapped_column(Text, default="")
+    rule_override_note: Mapped[str] = mapped_column(Text, default="")
+    violations: Mapped[Any] = mapped_column(JSON, default=list)   # 드롭 시점의 규칙 위반 코드 목록
+    batch_id: Mapped[int | None] = mapped_column(ForeignKey("proposal_batch.id"), nullable=True)
+    month: Mapped[str] = mapped_column(String(7), default="", index=True)
+    allocate_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(40), default="local")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    resource: Mapped[Resource | None] = relationship()
+    person: Mapped[Person] = relationship()
+    request: Mapped[Request | None] = relationship()
+
+
+Index("ix_alloc_person_type", Allocation.person_id, Allocation.type, Allocation.status)
+
+
+class Setting(Base):
+    __tablename__ = "setting"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSON)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+    __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor: Mapped[str] = mapped_column(String(40), default="local")
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    entity: Mapped[str] = mapped_column(String(30), default="")
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    before: Mapped[Any] = mapped_column(JSON, nullable=True)
+    after: Mapped[Any] = mapped_column(JSON, nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+
+
+class AiJob(Base):
+    __tablename__ = "ai_job"
+    __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30), index=True)
+    entity: Mapped[str] = mapped_column(String(20), default="")
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="queued")  # queued|running|done|failed
+    prompt_ver: Mapped[str] = mapped_column(String(10), default="")
+    input: Mapped[str] = mapped_column(Text, default="")
+    output: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ExplanationCache(Base):
+    __tablename__ = "explanation_cache"
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)  # request_id:resource_id:score_version
+    text: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(10), default="rule")  # rule|llm
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

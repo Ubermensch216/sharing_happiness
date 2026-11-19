@@ -1,0 +1,345 @@
+from io import BytesIO
+
+import openpyxl
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from app.db.session import init_db, make_engine
+from app.main import create_app
+from tests.conftest import EXCEL
+
+
+@pytest.fixture()
+def client():
+    e = make_engine(":memory:")
+    init_db(e)
+    sf = sessionmaker(bind=e, expire_on_commit=False)
+    app = create_app(session_factory=sf, start_ai=False)
+    with TestClient(app) as c:
+        yield c
+    e.dispose()
+
+
+def upload(c, kind):
+    with open(EXCEL[kind], "rb") as f:
+        return c.post("/api/io/import", files={"file": (EXCEL[kind].name, f, "application/octet-stream")})
+
+
+@pytest.fixture()
+def loaded(client):
+    for k in ("beneficiaries", "resources", "allocations"):
+        r = upload(client, k)
+        assert r.status_code == 200, r.text
+    return client
+
+
+def test_import_endpoint_and_report(client):
+    r = upload(client, "beneficiaries")
+    j = r.json()
+    assert j["kind"] == "beneficiaries" and j["requests_created"] == 120 and j["persons_created"] == 120
+    assert j["unmapped_headers"] == []
+    upload(client, "resources"); r = upload(client, "allocations")
+    rep = r.json()["report"]
+    assert rep["totals"] == {"persons": 120, "requests": 120, "resources": 40, "donors": 40, "allocations": 80}
+    assert rep["allocation_link"]["resource_link_rate"] == 1.0
+    assert client.get("/api/io/report").json()["request_status"] == {"open": 52, "fulfilled": 68}
+
+
+def test_import_rejects_non_excel_and_garbage(client):
+    assert client.post("/api/io/import", files={"file": ("a.txt", b"hi")}).status_code == 415
+    assert client.post("/api/io/import", files={"file": ("a.xlsx", b"not-excel")}).status_code == 422
+
+
+def test_board_payload_shows_real_names(loaded):
+    b = loaded.get("/api/board", params={"month": "2026-11"}).json()
+    assert b["month"] == "2026-11" and len(b["requests"]) == 52 and b["resources"]
+    assert not any("○" in r["name"] for r in b["requests"])         # 이름을 비식별 처리하지 않는다
+    # 예전 DB에 마스킹 설정이 저장돼 있어도 실명으로 표시된다
+    loaded.put("/api/settings", json={"mask_personal_info": True})
+    assert not any("○" in r["name"] for r in loaded.get("/api/board").json()["requests"])
+    assert not any("○" in p["name"] for p in loaded.get("/api/persons").json()["items"])
+    assert not any("○" in a["person_name"] for a in loaded.get("/api/allocations").json()["items"])
+    assert b["requests"] == sorted(b["requests"], key=lambda r: (-r["wait_days"], r["id"]))
+
+
+def test_candidates_both_directions(loaded):
+    b = loaded.get("/api/board").json()
+    res = b["resources"][0]
+    c = loaded.post("/api/match/candidates", json={"resource_id": res["id"]}).json()
+    assert c["direction"] == "resource" and len(c["items"]) == 52
+    first = c["items"][0]
+    assert first["eligible"] and "chips" in first and len(first["chips"]) == 3
+    req = b["requests"][0]
+    c2 = loaded.post("/api/match/candidates", json={"request_id": req["id"]}).json()
+    assert c2["direction"] == "request" and c2["items"]
+    assert loaded.post("/api/match/candidates", json={}).status_code == 422
+    assert loaded.post("/api/match/candidates", json={"resource_id": 99999}).status_code == 404
+
+
+def _eligible_pair(c):
+    b = c.get("/api/board").json()
+    for res in b["resources"]:
+        for it in c.post("/api/match/candidates", json={"resource_id": res["id"]}).json()["items"]:
+            if it["eligible"]:
+                return res, it
+    raise AssertionError("적격 쌍 없음")
+
+
+def test_draft_commit_flow(loaded):
+    res, it = _eligible_pair(loaded)
+    r = loaded.post("/api/allocations/drafts", json={"request_id": it["request_id"], "resource_id": res["id"]})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["status"] == "draft" and d["score"] > 0
+    b = loaded.get("/api/board").json()
+    assert len(b["drafts"]) == 1 and b["drafts"][0]["id"] == d["id"]
+    assert [x for x in b["requests"] if x["id"] == it["request_id"]][0]["draft_ids"] == [d["id"]]
+    assert [x for x in b["resources"] if x["id"] == res["id"]][0]["qty_drafted"] == 1
+
+    p = loaded.patch(f"/api/allocations/drafts/{d['id']}", json={"qty": 2}).json()
+    assert p["qty"] == 2
+    cm = loaded.post("/api/allocations/commit", json={"expected_versions": {res["id"]: res["version"]}}).json()
+    assert cm["confirmed"] == [d["id"]] and not cm["conflicts"]
+    b2 = loaded.get("/api/board").json()
+    assert not b2["drafts"] and any(x["id"] == d["id"] for x in b2["confirmed"])
+    assert it["request_id"] not in {x["id"] for x in b2["requests"]}      # 요청 충족 → 보드에서 사라짐
+    after = [x for x in b2["resources"] if x["id"] == res["id"]][0]
+    assert after["qty_allocated"] == res["qty_allocated"] + 2 and after["version"] == res["version"] + 1
+
+
+def test_override_flow_returns_409_then_accepts_note(loaded):
+    # 이미 배부 이력이 있는(쿨다운 걸릴) 사람을 찾는다: 후보 중 부적격 + 예외 가능
+    b = loaded.get("/api/board").json()
+    for res in b["resources"]:
+        items = loaded.post("/api/match/candidates", json={"resource_id": res["id"]}).json()["items"]
+        bad = [i for i in items if not i["eligible"] and i["overridable"]]
+        if bad:
+            break
+    assert bad, "예외 가능한 부적격 후보가 없음"
+    body = {"request_id": bad[0]["request_id"], "resource_id": res["id"]}
+    r = loaded.post("/api/allocations/drafts", json=body)
+    assert r.status_code == 409 and r.json()["code"] == "OVERRIDE_REQUIRED" and r.json()["violations"]
+    r2 = loaded.post("/api/allocations/drafts", json={**body, "rule_override_note": "현장 확인 후 예외"})
+    assert r2.status_code == 200 and r2.json()["rule_override_note"] == "현장 확인 후 예외" and r2.json()["violations"]
+
+
+def test_hard_violation_is_422(loaded):
+    res, it = _eligible_pair(loaded)
+    loaded.patch(f"/api/resources/{res['id']}", json={"expires_at": "2020-01-01"})
+    r = loaded.post("/api/allocations/drafts", json={"request_id": it["request_id"], "resource_id": res["id"],
+                                                      "rule_override_note": "무시"})
+    assert r.status_code == 422 and r.json()["code"] == "NOT_ALLOWED"
+
+
+def test_autopilot_endpoint_and_acceptance(loaded):
+    out = loaded.post("/api/match/autopilot", json={"strategy": 0.3}).json()
+    assert out["stats"]["assigned"] > 0 and not out["skipped"]
+    b = loaded.get("/api/board").json()
+    assert len(b["drafts"]) == out["stats"]["assigned"]
+    assert all(d["source"] == "ai" and d["reason_text"] for d in b["drafts"])
+    first = b["drafts"][0]["id"]
+    assert loaded.delete(f"/api/allocations/drafts/{first}").json()["ok"]
+    k = loaded.get(f"/api/batches/{out['batch_id']}/acceptance").json()
+    assert k["rejected"] == 1
+    cm = loaded.post("/api/allocations/commit", json={}).json()
+    assert len(cm["confirmed"]) == out["stats"]["assigned"] - 1
+
+
+def test_move_draft_endpoint(loaded):
+    res, it = _eligible_pair(loaded)
+    items = [i for i in loaded.post("/api/match/candidates", json={"resource_id": res["id"]}).json()["items"] if i["eligible"]]
+    d = loaded.post("/api/allocations/drafts", json={"request_id": items[0]["request_id"], "resource_id": res["id"]}).json()
+    mv = loaded.post(f"/api/allocations/drafts/{d['id']}/move", json={"request_id": items[1]["request_id"]})
+    assert mv.status_code == 200 and mv.json()["request_id"] == items[1]["request_id"]
+    assert loaded.delete(f"/api/allocations/drafts/{d['id']}").status_code == 422   # 옛 초안은 사라짐
+
+
+def test_crud_persons_requests_resources(client):
+    p = client.post("/api/persons", json={"name": "신규대상", "protection_class": "기초수급", "district": "가동"}).json()
+    assert p["name"] == "신규대상" and client.post("/api/persons", json={"name": "x", "protection_class": "이상"}).status_code == 422
+    r = client.post("/api/requests", json={"person_id": p["id"], "type": "식사식품지원", "detail": "쌀이 필요합니다"})
+    assert r.status_code == 201 and r.json()["type"] == "MF" and r.json()["status"] == "open"
+    assert client.post("/api/requests", json={"person_id": p["id"], "type": "XX"}).status_code == 422
+    res = client.post("/api/resources", json={"donor": {"name": "후원자", "addr": "서구 가동 1번지"}, "type": "MF",
+                                              "category": "MF_RICE", "description": "백미 10kg", "unit_price": 30000, "qty_total": 5})
+    assert res.status_code == 201 and res.json()["category_label"] == "쌀·곡류"
+    rid = res.json()["id"]
+    assert client.post("/api/resources", json={"type": "MF", "category": "HS_FUEL", "qty_total": 1}).status_code == 422
+    assert client.patch(f"/api/resources/{rid}", json={"qty_total": 8}).json()["qty_total"] == 8
+    assert client.get("/api/persons", params={"q": "신규"}).json()["total"] == 1
+    # 배부 이력이 생기면 삭제 불가, 재고는 배부량 미만으로 못 줄임
+    draft = client.post("/api/allocations/drafts", json={"request_id": r.json()["id"], "resource_id": rid}).json()
+    client.post("/api/allocations/commit", json={})
+    assert client.patch(f"/api/resources/{rid}", json={"qty_total": 0}).status_code == 422
+    assert client.delete(f"/api/resources/{rid}").status_code == 409
+    assert client.delete(f"/api/persons/{p['id']}").status_code == 409
+    assert client.get("/api/allocations", params={"status": "confirmed"}).json()["total"] == 1
+    assert draft["id"]
+
+
+def test_settings_roundtrip_and_validation(client):
+    s = client.get("/api/settings").json()
+    assert s["max_monthly_allocations"] == 2 and abs(sum(s["weights"].values()) - 1) < 1e-9
+    s2 = client.put("/api/settings", json={"max_monthly_allocations": 3, "weights": {"need": 1, "urgency": 1, "vulnerability": 1, "fairness": 1, "proximity": 1}}).json()
+    assert s2["max_monthly_allocations"] == 3 and all(abs(v - 0.2) < 1e-9 for v in s2["weights"].values())
+    assert client.put("/api/settings", json={"max_monthly_allocations": 0}).status_code == 422
+    assert client.put("/api/settings", json={"strategy": 2}).status_code == 422
+    assert client.get("/api/audit", params={"action": "settings"}).json()["total"] == 1
+
+
+def test_monthly_limit_setting_changes_board_eligibility(loaded):
+    client = loaded
+    client.put("/api/settings", json={"max_monthly_allocations": 1})
+    b = client.get("/api/board").json()
+    res = b["resources"][0]
+    ok = [i for i in client.post("/api/match/candidates", json={"resource_id": res["id"]}).json()["items"] if i["eligible"]]
+    first = client.post("/api/allocations/drafts", json={"request_id": ok[0]["request_id"], "resource_id": res["id"]}).json()
+    # 같은 사람의 다른 요청이 있다면 MONTH_LIMIT. (사람당 요청 1건이면 요청 자체가 REQUEST_DRAFTED)
+    again = client.post("/api/match/candidates", json={"resource_id": res["id"]}).json()["items"]
+    me = [i for i in again if i["request_id"] == ok[0]["request_id"]][0]
+    assert not me["eligible"] and first["id"]
+
+
+def test_export_roundtrip_reimport(loaded):
+    r = loaded.get("/api/io/export", params={"kind": "all"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.openxmlformats")
+    wb = openpyxl.load_workbook(BytesIO(r.content))
+    assert [ws.title for ws in wb] == ["대상자", "자원", "배부현황"]
+    assert wb["대상자"].max_row == 121 and wb["자원"].max_row == 41 and wb["배부현황"].max_row == 81
+    # 새 DB 에 시트별로 다시 가져오면 같은 규모로 복원
+    e = make_engine(":memory:"); init_db(e)
+    sf = sessionmaker(bind=e, expire_on_commit=False)
+    with TestClient(create_app(session_factory=sf, start_ai=False)) as c2:
+        for name in ("beneficiaries", "resources", "allocations"):
+            single = loaded.get("/api/io/export", params={"kind": name}).content
+            res = c2.post("/api/io/import", files={"file": (f"{name}.xlsx", single)})
+            assert res.status_code == 200, res.text
+        rep = c2.get("/api/io/report").json()
+        assert rep["totals"]["requests"] == 120 and rep["totals"]["resources"] == 40 and rep["totals"]["allocations"] == 80
+        assert rep["request_status"] == {"open": 52, "fulfilled": 68}
+    e.dispose()
+
+
+def test_distribution_sheet_for_print(loaded):
+    loaded.post("/api/match/autopilot", json={})
+    loaded.post("/api/allocations/commit", json={})
+    r = loaded.get("/api/io/export", params={"kind": "distribution", "month": "2026-11"})
+    ws = openpyxl.load_workbook(BytesIO(r.content)).active
+    assert [c.value for c in ws[1]][-1] == "수령 확인(서명)" and ws.max_row > 1
+    assert loaded.get("/api/io/export", params={"kind": "nope"}).status_code == 422
+
+
+def test_dashboard_and_review_inbox(loaded):
+    d = loaded.get("/api/dashboard").json()
+    assert d["counts"]["open_requests"] == 52 and len(d["briefing"]["lines"]) >= 3
+    assert {x["type"] for x in d["demand_supply"]} == {"MF", "HS", "CS", "ES", "MD", "OS"}
+    assert loaded.get("/api/review").json()["count"] == 0     # AI 미실행 → 검토함 비어 있음
+    assert loaded.get("/api/health").json()["ok"] and loaded.get("/api/codes").json()["types"]
+
+
+def test_cancel_and_deliver(loaded):
+    loaded.post("/api/match/autopilot", json={})
+    cm = loaded.post("/api/allocations/commit", json={}).json()
+    aid = cm["confirmed"][0]
+    assert loaded.post(f"/api/allocations/{aid}/deliver").json()["status"] == "delivered"
+    r = loaded.post(f"/api/allocations/{aid}/cancel", params={"reason": "오배송"})
+    assert r.status_code == 200 and r.json()["status"] == "cancelled"
+    assert loaded.post(f"/api/allocations/{aid}/cancel").status_code == 422
+
+
+def test_ai_endpoints_degrade_gracefully_without_ollama(loaded):
+    st = loaded.get("/api/ai/status").json()
+    assert st["enabled"] is False and st["available"] is False
+    p = loaded.post("/api/ai/parse/request", json={"text": "독거 어르신인데 쌀과 난방비가 필요해요", "type_hint": "MF"}).json()
+    assert p["source"] == "fallback" and {n["category"] for n in p["needs"]} >= {"MF_RICE", "HS_FUEL"}
+    assert "독거" in p["tags"] and "고령" in p["tags"]
+    c = loaded.post("/api/ai/command", json={"text": "이번 달 쌀은 기초수급 어르신 먼저"}).json()
+    assert c["source"] == "rules" and any(a["tool"] == "set_filter" for a in c["actions"])
+    m = loaded.post("/api/ai/map-headers", json={"kind": "beneficiaries", "headers": ["수혜자명", "이상한열"]}).json()
+    assert m["suggestions"].get("수혜자명") == "name" and "이상한열" in m["unmapped"]
+    b = loaded.get("/api/board").json()
+    ex = loaded.get("/api/ai/explain", params={"request_id": b["requests"][0]["id"], "resource_id": b["resources"][0]["id"]}).json()
+    assert ex["text"] and ex["source"] == "rule"
+
+
+def test_backup_endpoints(client, tmp_path, monkeypatch):
+    import app.config as cfg
+    monkeypatch.setattr(cfg, "BACKUP_DIR", tmp_path)
+    assert client.get("/api/backups").json() == []
+    r = client.post("/api/backup")
+    assert r.status_code in (200, 409)       # 메모리 DB 에는 파일이 없어 409
+
+
+# ---------------- 엑셀 헤더 매핑(미리보기 → 확인 → 가져오기) ----------------
+def _xlsx(headers, rows):
+    wb = openpyxl.Workbook()
+    wb.active.append(headers)
+    for r in rows:
+        wb.active.append(r)
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+UNKNOWN_HEADERS = ["수혜자성함", "거주지역", "보호구분", "요청유형", "세부요청내용", "해결여부", "요청일"]
+UNKNOWN_ROWS = [["가나다", "서부동", "기초수급", "식사식품지원", "쌀이 필요해요", "N", "2026-11-01"],
+                ["라마바", "동부동", "일반", "주거관련지원", "도배", "N", "2026-11-02"]]
+
+
+def test_excel_preview_suggests_mapping_for_unknown_headers(client):
+    pv = client.post("/api/io/preview", files={"file": ("x.xlsx", _xlsx(UNKNOWN_HEADERS, UNKNOWN_ROWS))}).json()
+    assert pv["kind"] == "beneficiaries" and pv["rows"] == 2
+    assert pv["unmapped_headers"] == ["수혜자성함", "거주지역"]
+    assert pv["suggestions"]["suggestions"] == {"수혜자성함": "name", "거주지역": "district"}
+    offered = {f["field"] for f in pv["fields"]}
+    assert {"name", "district"} <= offered and "type" not in offered      # 이미 채워진 항목(type)은 선택지에서 제외
+    # 미리보기는 DB 를 바꾸지 않는다
+    assert client.get("/api/io/report").json()["totals"]["persons"] == 0
+
+
+def test_excel_import_with_confirmed_mapping_and_validation(client):
+    f = {"file": ("x.xlsx", _xlsx(UNKNOWN_HEADERS, UNKNOWN_ROWS))}
+    # 매핑 없이 가져오면 이름이 비어 있어 모두 invalid 행으로 처리된다
+    r0 = client.post("/api/io/import", files=f).json()
+    assert r0["persons_created"] == 0 and r0["invalid_rows"] == 2 and r0["unmapped_headers"] == ["수혜자성함", "거주지역"]
+    # 사용자가 확인한 매핑으로 가져오기
+    import json as _json
+    r = client.post("/api/io/import", files=f, data={"mapping": _json.dumps({"수혜자성함": "name", "거주지역": "district"})}).json()
+    assert r["persons_created"] == 2 and r["requests_created"] == 2 and r["unmapped_headers"] == []
+    assert r["applied_mapping"] == {"수혜자성함": "name", "거주지역": "district"}
+    people = client.get("/api/persons", params={"reveal": True}).json()["items"]
+    assert {(p["name"], p["district"]) for p in people} == {("가나다", "서부동"), ("라마바", "동부동")}
+    # 알 수 없는 필드로의 매핑·잘못된 형식은 거부
+    assert client.post("/api/io/import", files=f, data={"mapping": _json.dumps({"수혜자성함": "is_admin"})}).status_code == 422
+    assert client.post("/api/io/import", files=f, data={"mapping": "[1,2]"}).status_code == 422
+    assert client.post("/api/io/import", files=f, data={"mapping": "{not json"}).status_code == 422
+    # "ignore" 는 무시 처리
+    r3 = client.post("/api/io/import", files=f, data={"mapping": _json.dumps({"수혜자성함": "name", "거주지역": "ignore"})}).json()
+    assert r3["applied_mapping"] == {"수혜자성함": "name"}
+
+
+def test_excel_preview_rejects_unknown_sheet(client):
+    r = client.post("/api/io/preview", files={"file": ("x.xlsx", _xlsx(["가", "나"], [[1, 2]]))})
+    assert r.status_code == 422
+
+
+def test_mapping_cannot_overwrite_already_filled_field(client):
+    """실제 사례: AI가 '담당자 메모'를 '세부 내용'으로 추천 → 이미 세부요청내용 열이 있어 실제 데이터를 덮어쓰게 된다."""
+    import json as _json
+    headers = UNKNOWN_HEADERS + ["담당자 메모"]
+    rows = [r + ["전화 확인 완료"] for r in UNKNOWN_ROWS]
+    f = {"file": ("x.xlsx", _xlsx(headers, rows))}
+    pv = client.post("/api/io/preview", files=f).json()
+    offered = {x["field"] for x in pv["fields"]}
+    assert "detail" not in offered and "type" not in offered and "name" in offered    # 채워진 항목은 선택지에서 제외
+    assert "담당자 메모" in pv["unmapped_headers"] and "detail" not in pv["suggestions"]["suggestions"].values()
+    bad = client.post("/api/io/import", files=f, data={"mapping": _json.dumps({"수혜자성함": "name", "담당자 메모": "detail"})})
+    assert bad.status_code == 422 and "이미" in bad.json()["detail"]
+    # 같은 필드에 두 열을 연결하는 것도 거부
+    dup = client.post("/api/io/import", files=f, data={"mapping": _json.dumps({"수혜자성함": "name", "거주지역": "name"})})
+    assert dup.status_code == 422
+    ok = client.post("/api/io/import", files=f, data={"mapping": _json.dumps({"수혜자성함": "name", "담당자 메모": "ignore"})}).json()
+    assert ok["requests_created"] == 2
+    detail = {r["detail"] for r in client.get("/api/requests").json()["items"]}
+    assert detail == {"쌀이 필요해요", "도배"}        # 메모가 요청 내용을 덮어쓰지 않았음

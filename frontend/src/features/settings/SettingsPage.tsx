@@ -1,0 +1,101 @@
+import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '../../api'
+import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
+import { useUi } from '../../store'
+import type { AiStatus, Settings } from '../../types'
+import { Field } from '../../components/ui'
+
+const W_LABEL: Record<string, string> = { need: '필요 적합도', urgency: '긴급도', vulnerability: '취약도', fairness: '공평성', proximity: '근접성' }
+const W_HINT: Record<string, string> = { need: '세부분류·의미 유사도', urgency: 'AI 긴급도 + 대기일수', vulnerability: '보호구분 + 취약 태그', fairness: '최근 12개월 수혜가 적을수록', proximity: '기탁자와 같은 동네' }
+
+export default function SettingsPage() {
+  const ui = useUi(); const qc = useQueryClient()
+  const sq = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/api/settings') })
+  const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<AiStatus>('/api/ai/status'), refetchInterval: 8000 })
+  const backups = useQuery({ queryKey: ['backups'], queryFn: () => api.get<{ name: string; size: number; at: string }[]>('/api/backups') })
+  const audit = useQuery({ queryKey: ['audit'], queryFn: () => api.get<{ items: any[]; total: number }>('/api/audit?size=40') })
+  const [s, setS] = useState<Settings | null>(null)
+  const [adj, setAdj] = useState('')
+  useEffect(() => { if (sq.data) { setS(sq.data); setAdj(sq.data.district_adjacency.map(p => p.join(',')).join('\n')) } }, [sq.data])
+  if (!s) return <p role="status">불러오는 중…</p>
+
+  const save = async () => {
+    try {
+      const district_adjacency = adj.split('\n').map(l => l.split(',').map(x => x.trim()).filter(Boolean)).filter(p => p.length === 2)
+      const out = await api.put<Settings>('/api/settings', { ...s, district_adjacency })
+      setS(out); qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['audit'] }); qc.invalidateQueries({ queryKey: ['settings'] })
+      ui.toast('ok', '설정을 저장했습니다')
+    } catch (e: any) { ui.toast('error', e.message) }
+  }
+  const total = Object.values(s.weights).reduce((a, b) => a + b, 0) || 1
+  const setW = (k: string, v: number) => setS({ ...s, weights: { ...s.weights, [k]: v } })
+  const presets = { '긴급 우선': { need: .3, urgency: .35, vulnerability: .25, fairness: .05, proximity: .05 }, '균형': { need: .3, urgency: .25, vulnerability: .2, fairness: .15, proximity: .1 }, '공평 분배': { need: .25, urgency: .15, vulnerability: .15, fairness: .35, proximity: .1 } }
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section className="card space-y-4 p-4">
+        <h2 className="font-bold">점수 가중치</h2>
+        <div className="flex flex-wrap gap-2">{Object.entries(presets).map(([n, w]) => <button key={n} className="btn btn-sm" onClick={() => setS({ ...s, weights: w })}>{n}</button>)}</div>
+        {Object.keys(W_LABEL).map(k => (
+          <div key={k}>
+            <div className="flex justify-between text-sm"><label htmlFor={`w-${k}`} className="font-semibold">{W_LABEL[k]} <span className="text-xs font-normal" style={{ color: 'var(--muted)' }}>{W_HINT[k]}</span></label><b>{Math.round((s.weights[k] / total) * 100)}%</b></div>
+            <input id={`w-${k}`} type="range" min={0} max={1} step={0.01} className="w-full" value={s.weights[k]} onChange={e => setW(k, Number(e.target.value))} />
+          </div>
+        ))}
+        <p className="text-xs" style={{ color: 'var(--muted)' }}>합계는 저장할 때 100%로 자동 보정됩니다. 모든 배정에는 계산 당시의 점수 내역이 저장됩니다.</p>
+
+        <h2 className="pt-2 font-bold">배분 규칙</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="기본 쿨다운(개월)" hint="같은 유형을 다시 받기까지"><input className="input" type="number" min={0} max={36} value={s.cooldown_months} onChange={e => setS({ ...s, cooldown_months: Number(e.target.value) })} /></Field>
+          <Field label="월 최대 배부 건수" hint="확정 + 보드 초안 포함"><input className="input" type="number" min={1} max={20} value={s.max_monthly_allocations} onChange={e => setS({ ...s, max_monthly_allocations: Number(e.target.value) })} /></Field>
+          <Field label="자동 배치 최소 점수"><input className="input" type="number" min={0} max={100} value={s.min_auto_score} onChange={e => setS({ ...s, min_auto_score: Number(e.target.value) })} /></Field>
+          <Field label="유통기한 임박 기준(일)"><input className="input" type="number" min={1} max={90} value={s.expiry_soon_days} onChange={e => setS({ ...s, expiry_soon_days: Number(e.target.value) })} /></Field>
+        </div>
+        <details><summary className="cursor-pointer text-sm font-semibold">유형별 쿨다운 (비우면 기본값)</summary>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {TYPE_ORDER.map(t => <label key={t} className="text-xs">{TYPE_META[t].icon} {TYPE_META[t].short}
+              <input className="input !min-h-9" type="number" min={0} max={36} value={s.cooldown_by_type[t] ?? ''} placeholder={String(s.cooldown_months)}
+                onChange={e => { const c = { ...s.cooldown_by_type }; if (e.target.value === '') delete c[t]; else c[t] = Number(e.target.value); setS({ ...s, cooldown_by_type: c }) }} /></label>)}
+          </div>
+        </details>
+        <Field label="행정동 인접표" hint="한 줄에 한 쌍: 괴정1동,괴정2동 — 입력하면 근접성이 동일 1.0 / 인접 0.6 / 기타 0.3 으로 계산됩니다"><textarea className="input" rows={3} value={adj} onChange={e => setAdj(e.target.value)} /></Field>
+        <button className="btn btn-primary" onClick={save}>설정 저장</button>
+      </section>
+
+      <div className="space-y-4">
+        <section className="card space-y-2 p-4">
+          <h2 className="font-bold">화면</h2>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            테마 <button className="btn btn-sm" onClick={() => ui.set({ theme: ui.theme === 'dark' ? 'light' : 'dark' })}>{ui.theme === 'dark' ? '🌙 다크' : '☀️ 라이트'}</button>
+            글자 크기 {[0, 1, 2].map(n => <button key={n} className={`btn btn-sm ${ui.fontScale === n ? 'btn-primary' : ''}`} onClick={() => ui.set({ fontScale: n as 0 | 1 | 2 })}>{['작게', '보통', '크게'][n]}</button>)}
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={ui.celebrate} onChange={e => ui.set({ celebrate: e.target.checked })} />완료 축하 효과</label>
+          </div>
+        </section>
+        <section className="card space-y-2 p-4" aria-live="polite">
+          <h2 className="font-bold">AI 상태</h2>
+          {ai.data && <ul className="space-y-1 text-sm">
+            <li>Ollama 서버: {ai.data.ollama?.ok ? '✅ 연결됨' : '⚪ 꺼져 있음'}</li>
+            <li>gemma4:e2b (추론·사유 생성): {ai.data.available ? '✅ 사용 가능' : '⚪ 사용 불가'}</li>
+            <li>bge-m3 (의미 유사도): {ai.data.embed_available ? '✅ 사용 가능' : '⚪ 사용 불가'}</li>
+            {ai.data.queue && <li>분석 큐: 완료 {ai.data.queue.done} · 대기 {ai.data.queue.waiting} · 실패 {ai.data.queue.failed}</li>}
+            {!ai.data.enabled && <li style={{ color: 'var(--warn)' }}>AI 기능이 꺼져 있습니다(HAPPY_AI=0). 규칙 엔진만 동작합니다.</li>}
+          </ul>}
+          <p className="text-xs" style={{ color: 'var(--muted)' }}>AI가 꺼져도 매칭 보드·점수·확정은 정상 동작합니다. 모든 추론은 이 PC의 Ollama에서만 수행됩니다.</p>
+          <button className="btn btn-sm" onClick={async () => { try { const r = await api.post<{ queued: number }>('/api/ai/reanalyze'); ui.toast('ok', `${r.queued}건 재분석을 예약했습니다`) } catch (e: any) { ui.toast('error', e.message) } }}>전체 재분석</button>
+        </section>
+        <section className="card space-y-2 p-4">
+          <div className="flex items-center justify-between"><h2 className="font-bold">백업</h2>
+            <button className="btn btn-sm" onClick={async () => { try { const r = await api.post<{ file: string }>('/api/backup'); ui.toast('ok', `백업 생성: ${r.file}`); qc.invalidateQueries({ queryKey: ['backups'] }) } catch (e: any) { ui.toast('error', e.message) } }}>지금 백업</button></div>
+          <p className="text-xs" style={{ color: 'var(--muted)' }}>시작할 때, 엑셀 가져오기 전, 확정 후(5분 간격)에 자동 백업됩니다. 복원하려면 서버를 끄고 var\backups의 파일을 var\happiness.db 로 덮어쓰세요.</p>
+          <ul className="max-h-32 space-y-0.5 overflow-auto text-xs">{backups.data?.map(b => <li key={b.name}>{b.at.replace('T', ' ')} · {b.name} · {(b.size / 1024).toFixed(0)}KB</li>)}</ul>
+        </section>
+        <section className="card p-4">
+          <h2 className="mb-2 font-bold">감사 로그 <span className="chip">{audit.data?.total ?? 0}</span></h2>
+          <div className="max-h-72 overflow-auto"><table className="tbl"><thead><tr><th>시각</th><th>작성자</th><th>작업</th><th>대상</th></tr></thead>
+            <tbody>{audit.data?.items.map(a => <tr key={a.id}><td className="whitespace-nowrap text-xs">{a.at}</td><td className="text-xs">{a.actor}</td><td className="text-xs">{a.action}</td><td className="text-xs">{a.entity} {a.entity_id ?? ''}</td></tr>)}</tbody></table></div>
+        </section>
+      </div>
+    </div>
+  )
+}
