@@ -22,5 +22,5 @@ set OLLAMA_NUM_PARALLEL=1
 set OLLAMA_MAX_LOADED_MODELS=2
 REM Windows 방화벽 허용 창이 뜨면 '개인 네트워크'만 허용하세요.
 cd backend
-.venv\Scripts\python.exe -m app.cli serve --lan
+.venv\Scripts\python.exe -m app.cli serve --lan --open
 pause

@@ -17,10 +17,10 @@ set OLLAMA_MAX_LOADED_MODELS=2
 
 echo ============================================================
 echo  행복나눔 AI 매칭 서비스   http://127.0.0.1:8000
+echo  서버가 준비되면 브라우저가 자동으로 열립니다. (보통 3~10초)
 echo  종료하려면 이 창을 닫거나 Ctrl+C 를 누르세요.
 echo  이 PC에서만 접속됩니다. (같은 건물 PC와 공유하려면 start_lan.bat)
 echo ============================================================
-start "" "http://127.0.0.1:8000"
 cd backend
-.venv\Scripts\python.exe -m app.cli serve
+.venv\Scripts\python.exe -m app.cli serve --open
 pause

@@ -3,13 +3,18 @@
   import <엑셀...>   대상자→자원→배부 순으로 가져오고 이관 리포트를 출력
   report            현재 DB 의 이관 리포트
   backup            즉시 백업
-  serve [--lan]     웹 서비스 실행 (기본 127.0.0.1:8000, --lan 이면 0.0.0.0)
+  serve [--lan] [--open]  웹 서비스 실행 (기본 127.0.0.1:8000, --lan 이면 0.0.0.0, --open 이면 준비된 뒤 브라우저 열기)
 """
 from __future__ import annotations
 
 import argparse
 import json
+import socket
 import sys
+import threading
+import time
+import urllib.request
+import webbrowser
 
 from . import config
 
@@ -25,19 +30,65 @@ def _print_report(rep: dict) -> None:
     print(f"재고 초과 배부 {len(rep['over_allocated_resources'])}건, 분류/내용 불일치 의심 {len(rep['category_description_mismatch'])}건")
 
 
+def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host, port)) == 0
+
+
+def is_happiness_service(port: int, host: str = "127.0.0.1", timeout: float = 2.0) -> bool:
+    """해당 포트의 서버가 이 서비스인지(/api/health 응답으로) 확인."""
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/api/health", timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        return bool(data.get("ok")) and "version" in data
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def open_browser_when_ready(port: int, timeout: float = 90.0, opener=webbrowser.open) -> threading.Thread:
+    """서버가 실제로 응답할 때까지 기다린 뒤 브라우저를 연다.
+    (서버 기동에 수 초가 걸리는데 그 전에 브라우저를 열면 '연결할 수 없음'/빈 화면이 된다)"""
+    def run() -> None:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if is_happiness_service(port, timeout=1.0):
+                opener(f"http://127.0.0.1:{port}")
+                return
+            time.sleep(0.4)
+    th = threading.Thread(target=run, name="open-browser", daemon=True)
+    th.start()
+    return th
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p_imp = sub.add_parser("import"); p_imp.add_argument("files", nargs="+"); p_imp.add_argument("--json", action="store_true")
     sub.add_parser("report"); sub.add_parser("backup")
-    p_srv = sub.add_parser("serve"); p_srv.add_argument("--lan", action="store_true"); p_srv.add_argument("--port", type=int, default=8000)
+    p_srv = sub.add_parser("serve"); p_srv.add_argument("--lan", action="store_true"); p_srv.add_argument("--port", type=int, default=8000); p_srv.add_argument("--open", action="store_true")
     a = ap.parse_args(argv)
 
     if a.cmd == "serve":
         import uvicorn
         host = "0.0.0.0" if a.lan else "127.0.0.1"
+        url = f"http://127.0.0.1:{a.port}"
+        if port_in_use(a.port):
+            if is_happiness_service(a.port):
+                print(f"이미 실행 중입니다: {url}")
+                print("※ 코드를 업데이트했다면 기존 서버 창을 닫고 다시 실행해야 새 버전이 적용됩니다.")
+                if a.open:
+                    webbrowser.open(url)
+                return 0
+            print(f"[오류] 포트 {a.port} 를 다른 프로그램이 사용 중입니다. 그 프로그램을 종료하거나 --port 로 다른 번호를 지정하세요.")
+            return 2
+        if not (config.FRONTEND_DIST / "index.html").exists():
+            print(f"[경고] 화면 파일이 없습니다: {config.FRONTEND_DIST}  (setup.bat 을 실행하세요)")
         if a.lan:
             print("⚠ LAN 공유 모드: 같은 네트워크의 누구나 접속할 수 있고 로그인이 없습니다. 신뢰할 수 있는 망에서만 사용하세요.")
+        print(f"서버를 시작합니다… 준비되면 {url} 이 열립니다 (보통 3~10초).")
+        if a.open:
+            open_browser_when_ready(a.port)
         uvicorn.run("app.main:app", host=host, port=a.port, log_level="info")
         return 0
 

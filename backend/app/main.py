@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import sessionmaker
 
@@ -18,6 +18,23 @@ from .db import session as dbs
 from .services import backup
 
 log = logging.getLogger("happiness")
+
+_NO_CACHE = {"Cache-Control": "no-cache"}
+_MISSING_FRONTEND_HTML = """<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>행복나눔 - 화면 파일 없음</title>
+<style>body{{font-family:'Malgun Gothic',sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;line-height:1.7}}code{{background:#eee;padding:.1em .4em;border-radius:4px}}</style></head>
+<body><h1>화면 파일을 찾을 수 없습니다</h1>
+<p>서버는 정상 실행 중이지만 화면 파일(<code>{path}</code>)이 아직 빌드되지 않았습니다.</p>
+<p><code>setup.bat</code> 을 실행(또는 <code>frontend</code> 폴더에서 <code>npm run build</code>)한 뒤 이 페이지를 새로고침하세요.</p></body></html>"""
+
+
+class _HashedAssets(StaticFiles):
+    """assets 파일명에는 내용 해시가 들어 있어 내용이 바뀌면 이름도 바뀐다 → 오래 캐시해도 안전."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        if resp.status_code == 200:
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
 
 
 def create_app(session_factory: sessionmaker | None = None, start_ai: bool | None = None,
@@ -55,7 +72,7 @@ def create_app(session_factory: sessionmaker | None = None, start_ai: bool | Non
     dist = Path(frontend_dist) if frontend_dist else config.FRONTEND_DIST
     if (dist / "index.html").exists():
         if (dist / "assets").exists():
-            app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+            app.mount("/assets", _HashedAssets(directory=dist / "assets"), name="assets")
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def spa(full_path: str):
@@ -64,8 +81,14 @@ def create_app(session_factory: sessionmaker | None = None, start_ai: bool | Non
                 raise HTTPException(404)
             f = (dist / full_path).resolve()
             if full_path and dist.resolve() in f.parents and f.is_file():
-                return FileResponse(f)
-            return FileResponse(dist / "index.html")
+                return FileResponse(f, headers=_NO_CACHE)
+            # index.html 은 항상 재검증: 화면을 다시 빌드하면 assets 파일명(해시)이 바뀌므로, 옛 index.html 이
+            # 캐시되어 있으면 이미 사라진 파일을 찾느라 빈 화면이 된다.
+            return FileResponse(dist / "index.html", headers=_NO_CACHE)
+    else:
+        @app.get("/", include_in_schema=False)
+        def missing_frontend() -> HTMLResponse:
+            return HTMLResponse(_MISSING_FRONTEND_HTML.format(path=dist), status_code=503)
     return app
 
 
