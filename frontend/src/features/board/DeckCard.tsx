@@ -1,7 +1,7 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core'
-import { TYPE_META } from '../../design/tokens'
 import type { Candidate, ResourceCardData } from '../../types'
 import { TypeChip } from '../../components/ui'
+import { Icon, TypeIcon, Lock, Hourglass } from '../../components/icons'
 
 export function Gauge({ r }: { r: Pick<ResourceCardData, 'qty_total' | 'qty_allocated' | 'qty_drafted'> }) {
   const t = Math.max(1, r.qty_total)
@@ -19,14 +19,13 @@ export function Gauge({ r }: { r: Pick<ResourceCardData, 'qty_total' | 'qty_allo
 }
 
 export function DeckCardView({ r, lift, score, selected }: { r: ResourceCardData; lift?: boolean; score?: Candidate; selected?: boolean }) {
-  const t = TYPE_META[r.type]
   const done = r.qty_free <= 0
   return (
     <div className={`card relative p-3 ${lift ? 'lift' : ''}`}
       style={{ borderLeft: `6px solid var(--t-${r.type})`, outline: selected ? '3px solid var(--focus)' : undefined, background: done ? 'var(--surface-2)' : undefined }}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-1 text-sm font-bold"><span aria-hidden>{t.icon}</span><span className="truncate">{r.description || r.category_label}</span></div>
+          <div className="flex items-center gap-1 text-sm font-bold"><TypeIcon type={r.type} size={16} /><span className="truncate">{r.description || r.category_label}</span></div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs" style={{ color: 'var(--muted)' }}>
             <TypeChip type={r.type} label={r.category_label} />
             {r.donor && <span className="truncate">{r.donor.name} 기탁</span>}
@@ -35,7 +34,7 @@ export function DeckCardView({ r, lift, score, selected }: { r: ResourceCardData
         {score && (
           <span className="chip shrink-0" style={{ background: score.eligible ? 'var(--sage-soft)' : 'var(--surface-2)', color: score.eligible ? 'var(--sage)' : 'var(--muted)' }}
             title={score.violations.map(v => v.message).join(' / ')}>
-            {score.eligible ? `${Math.round(score.score)}점` : '🔒'}
+            {score.eligible ? `${Math.round(score.score)}점` : <><Icon as={Lock} size={13} /><span className="sr-only">배정 불가</span></>}
           </span>
         )}
       </div>
@@ -46,7 +45,7 @@ export function DeckCardView({ r, lift, score, selected }: { r: ResourceCardData
           {r.review_reason && !r.expired && <span className="chip" title={r.review_reason} style={{ color: 'var(--warn)' }}>검토</span>}
           {r.expiry_days !== null && (
             <span className="chip" style={{ color: r.expired ? 'var(--danger)' : r.expiring_soon ? 'var(--warn)' : undefined }}>
-              ⏳ {r.expired ? '만료' : `D-${r.expiry_days}`}
+              <Icon as={Hourglass} size={12} /> {r.expired ? '만료' : `D-${r.expiry_days}`}
             </span>
           )}
         </span>

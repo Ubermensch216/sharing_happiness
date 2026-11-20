@@ -319,7 +319,7 @@ export default function BoardPage() {
             {board.progress.completed_resources > 0 && <span className="ml-1 text-xs font-normal" style={{ color: 'var(--muted)' }}>(소진 {board.progress.completed_resources})</span>}</h2>
           {foc && <p className="rounded-lg p-2 text-xs" style={{ background: 'var(--sage-soft)' }}>👤 <b>{foc.name}</b>에게 맞는 순서로 정렬됨 <button className="underline" onClick={() => ui.set({ focusRequest: null })}>해제</button></p>}
           <div className="flex gap-3 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible" role="list">
-            {resources.length === 0 && <Empty>배분할 자원이 없습니다.<br />[빠른 등록]에서 자원을 추가하세요.</Empty>}
+            {resources.length === 0 && <Empty>배분할 자원이 없습니다.<br />[등록/관리]에서 자원을 추가하세요.</Empty>}
             {resources.map(r => (
               <div key={r.id} role="listitem" className="min-w-64 lg:min-w-0">
                 <DeckCard r={r} selected={ui.selectedResource === r.id} score={candByResource.get(r.id)}
@@ -332,28 +332,42 @@ export default function BoardPage() {
 
         {/* 사람 보드 */}
         <section aria-label="사람 보드" className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="유형 레인">
-              <Lane type="" count={laneCount('')} active={!ui.filterType} onClick={() => ui.set({ filterType: '' })} />
-              {TYPE_ORDER.map(t => <Lane key={t} type={t} count={laneCount(t)} active={ui.filterType === t} onClick={() => ui.set({ filterType: ui.filterType === t ? '' : t })} />)}
-            </div>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <input className="input !min-h-9 w-36" placeholder="이름·동·내용 검색" aria-label="검색" value={ui.filterText} onChange={e => ui.set({ filterText: e.target.value })} />
-              <select className="input !min-h-9 w-28" aria-label="보호구분" value={ui.filterProtection} onChange={e => ui.set({ filterProtection: e.target.value })}>
-                <option value="">보호구분</option><option>기초수급</option><option>차상위</option><option>일반</option>
+          {/* 1열: 검색 | 정렬(보호구분·정렬 기준) — 수평 배치, 가운데 옅은 구분 바 */}
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <input className="input !min-h-9 min-w-48 flex-1" placeholder="이름·동·내용 검색" aria-label="검색" value={ui.filterText} onChange={e => ui.set({ filterText: e.target.value })} />
+            <span aria-hidden="true" className="hidden h-6 w-px sm:block" style={{ background: 'var(--line)' }} />
+            <div className="flex shrink-0 flex-nowrap items-center gap-2" role="group" aria-label="정렬">
+              <span className="shrink-0 text-xs font-bold" style={{ color: 'var(--muted)' }}>정렬</span>
+              <select className="input !min-h-9 !w-auto" aria-label="보호구분" value={ui.filterProtection} onChange={e => ui.set({ filterProtection: e.target.value })}
+                style={ui.filterProtection ? undefined : { color: 'var(--muted)' }}>
+                {/* 제목 항목: 세부 항목과 구분되도록 옅은 배경 + 흐린 굵은 글씨 */}
+                <option value="" style={{ background: 'var(--surface-2)', color: 'var(--muted)', fontWeight: 700 }}>보호구분</option>
+                <option style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>기초수급</option>
+                <option style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>차상위</option>
+                <option style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>일반</option>
               </select>
-              <select className="input !min-h-9 w-40" aria-label="정렬" value={ui.sortBy} onChange={e => ui.set({ sortBy: e.target.value as any })}>
-                <option value="auto">자동(적합도 우선)</option><option value="wait">대기 긴 순</option><option value="fit">적합도 순</option><option value="name">이름 순</option>
+              <select className="input !min-h-9 !w-auto" aria-label="정렬 기준" value={ui.sortBy} onChange={e => ui.set({ sortBy: e.target.value as any })}
+                style={ui.sortBy === 'auto' ? { color: 'var(--muted)' } : undefined}>
+                {/* 기본값(자동)은 제목 항목처럼 구분, 나머지는 세부 항목 */}
+                <option value="auto" style={{ background: 'var(--surface-2)', color: 'var(--muted)', fontWeight: 700 }}>자동(적합도 우선)</option>
+                <option value="wait" style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>대기 긴 순</option>
+                <option value="fit" style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>적합도 순</option>
+                <option value="name" style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>이름 순</option>
               </select>
             </div>
+          </div>
+          {/* 2열: 유형 레인 */}
+          <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="유형 레인">
+            <Lane type="" count={laneCount('')} active={!ui.filterType} onClick={() => ui.set({ filterType: '' })} />
+            {TYPE_ORDER.map(t => <Lane key={t} type={t} count={laneCount(t)} active={ui.filterType === t} onClick={() => ui.set({ filterType: ui.filterType === t ? '' : t })} />)}
           </div>
           {(ui.filterTag || ui.filterText || ui.filterProtection || ui.filterType) && (
             <p className="mb-2 text-xs" style={{ color: 'var(--muted)' }}>필터 적용 중 {ui.filterTag && <b>#{ui.filterTag} </b>}
               <button className="underline" onClick={() => ui.set({ filterType: '', filterProtection: '', filterTag: '', filterText: '' })}>모두 해제</button></p>
           )}
           {sel && <p className="mb-2 rounded-lg p-2 text-xs" style={{ background: `var(--t-${sel.type}-bg)` }}>{sel.type_icon} <b>{sel.description}</b> 기준 적합도가 표시됩니다. 사람 카드가 <b>초록으로 진하게</b> 빛날수록 적합하며, 🔒는 현재 배정할 수 없는 사람입니다. {ui.sortBy === 'wait' || ui.sortBy === 'name' ? <button className="underline" onClick={() => ui.set({ sortBy: 'auto' })}>적합도 순으로 정렬</button> : null}</p>}
-          {noData ? <Empty>데이터가 없습니다. <button className="underline font-bold" onClick={() => ui.set({ page: 'intake' })}>빠른 등록 → 엑셀 가져오기</button>로 시작하세요.</Empty>
-            : board.requests.length === 0 && board.progress.confirmed > 0 ? <Empty><span className="text-lg font-bold">🎉 {board.month} 열린 요청을 모두 처리했습니다</span><br />확정 {board.progress.confirmed}건 · <button className="underline" onClick={() => ui.set({ page: 'manage' })}>배부 명단 출력하기</button></Empty>
+          {noData ? <Empty>데이터가 없습니다. <button className="underline font-bold" onClick={() => ui.set({ page: 'registry', registryTab: 'import' })}>등록/관리 → 엑셀 가져오기</button>로 시작하세요.</Empty>
+            : board.requests.length === 0 && board.progress.confirmed > 0 ? <Empty><span className="text-lg font-bold">🎉 {board.month} 열린 요청을 모두 처리했습니다</span><br />확정 {board.progress.confirmed}건 · <button className="underline" onClick={() => ui.set({ page: 'registry', registryTab: 'allocations' })}>배부 명단 출력하기</button></Empty>
             : requests.length === 0 ? <Empty>조건에 맞는 사람이 없습니다.</Empty>
             : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {requests.map(p => (

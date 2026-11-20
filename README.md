@@ -26,7 +26,7 @@ backend/app/
   ai/         ollama_client · schemas(enum) · enrich · assist(설명·명령·헤더) · queue(직렬 큐+SSE) · fallback_rules · prompts/
   io/         excel_import(이관 리포트) · excel_export
   api/        board · manage · data_io · ai_routes · system
-frontend/src/features/  board(dnd-kit) · intake · review · dashboard · manage · settings
+frontend/src/features/  board(dnd-kit) · registry(등록/관리) · review · dashboard · settings
 legacy/       기존 단일 HTML 보존     data/  테스트 엑셀 3종     var/  DB·백업(저장소 제외)
 ```
 

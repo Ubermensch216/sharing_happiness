@@ -1,7 +1,11 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core'
-import { glow, VIOLATION_LABEL } from '../../design/tokens'
+import { glow, VIOLATION_LABEL, TYPE_META } from '../../design/tokens'
 import type { AllocationData, Candidate, PersonCardData } from '../../types'
 import { ProtChip, TypeChip } from '../../components/ui'
+import { Icon, TypeIcon, ChipView, Sparkles, TriangleAlert, Check, Clock, Lock } from '../../components/icons'
+
+/** 배정 불가 표시(자물쇠). 스크린리더에는 글자로 알린다. */
+const Locked = () => <><Icon as={Lock} size={13} /><span className="sr-only">배정 불가</span></>
 
 export function Sticker({ a, accepted, onOpen }: { a: AllocationData; accepted: boolean; onOpen: () => void }) {
   const drag = useDraggable({ id: `draft-${a.id}`, data: { kind: 'draft', id: a.id, request_id: a.request_id } })
@@ -11,8 +15,9 @@ export function Sticker({ a, accepted, onOpen }: { a: AllocationData; accepted: 
       className={`sticker chip touch-none ${ai ? 'proposal' : ''} ${drag.isDragging ? 'opacity-40' : ''}`}
       style={{ animationDelay: `${(a.id % 10) * 45}ms`, borderColor: `var(--t-${a.type})`, background: ai && !accepted ? 'transparent' : `var(--t-${a.type}-bg)`, color: `var(--t-${a.type})`, minHeight: 32 }}
       aria-label={`${a.description} ${a.qty}개 ${ai ? 'AI 제안' : '배정'}${a.violations.length ? ', 규칙 예외' : ''}. 클릭하여 수정`}>
-      {ai && <span aria-hidden>✨</span>}{a.type_icon} {a.description} ×{a.qty}{a.violations.length > 0 && <span aria-hidden title="규칙 예외">⚠</span>}
-      {ai && accepted && <span aria-hidden>✓</span>}
+      {ai && <Icon as={Sparkles} size={13} />}<TypeIcon type={a.type} size={13} />{a.description} ×{a.qty}
+      {a.violations.length > 0 && <span title="규칙 예외"><Icon as={TriangleAlert} size={13} /></span>}
+      {ai && accepted && <Icon as={Check} size={13} />}
     </button>
   )
 }
@@ -25,8 +30,8 @@ export function PersonCardView({ p, lift, cand }: { p: PersonCardData; lift?: bo
         <ProtChip value={p.protection_class} />
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-1 text-xs" style={{ color: 'var(--muted)' }}>
-        <span>{p.district}</span><span aria-hidden>·</span><span>⏰ {p.wait_days}일 대기</span>
-        {cand && <span className="chip" style={{ color: cand.eligible ? 'var(--sage)' : 'var(--warn)' }}>{cand.eligible ? `${Math.round(cand.score)}점` : '🔒'}</span>}
+        <span>{p.district}</span><span aria-hidden>·</span><span><Icon as={Clock} size={12} /> {p.wait_days}일 대기</span>
+        {cand && <span className="chip" style={{ color: cand.eligible ? 'var(--sage)' : 'var(--warn)' }}>{cand.eligible ? `${Math.round(cand.score)}점` : <Locked />}</span>}
       </div>
     </div>
   )
@@ -45,18 +50,18 @@ export function PersonCard({ p, cand, dragging, onFocus, stickers, accepted, onS
   const reason = cand?.violations[0]
   return (
     <div ref={el => { drop.setNodeRef(el); drag.setNodeRef(el) }} {...drag.attributes} {...drag.listeners}
-      aria-label={`${p.name}, ${p.protection_class}, ${p.district}, ${p.type_icon} 요청, ${p.wait_days}일 대기${cand ? (eligible ? `, 적합도 ${Math.round(cand.score)}점` : ', 배정 불가') : ''}`}
+      aria-label={`${p.name}, ${p.protection_class}, ${p.district}, ${TYPE_META[p.type]?.short ?? ''} 요청, ${p.wait_days}일 대기${cand ? (eligible ? `, 적합도 ${Math.round(cand.score)}점` : ', 배정 불가') : ''}`}
       className={`person-card card touch-none select-none p-3 ${dim ? 'dim' : ''} ${overClass} ${drag.isDragging ? 'opacity-40' : ''}`}
       style={{ ['--g' as string]: g, outline: focused ? '3px solid var(--focus)' : undefined }}
       onClick={onFocus}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-1.5"><span className="whitespace-nowrap font-bold">{p.name}</span><ProtChip value={p.protection_class} /></div>
-          <div className="mt-0.5 text-xs" style={{ color: 'var(--muted)' }}>{p.district} · ⏰ {p.wait_days}일 대기</div>
+          <div className="mt-0.5 text-xs" style={{ color: 'var(--muted)' }}>{p.district} · <Icon as={Clock} size={12} /> {p.wait_days}일 대기</div>
         </div>
         {cand && (
           <span className="chip shrink-0" style={{ background: eligible ? 'var(--sage-soft)' : 'var(--surface-2)', color: eligible ? 'var(--sage)' : 'var(--warn)' }}
-            title={cand.violations.map(v => v.message).join(' / ')}>{eligible ? `${Math.round(cand.score)}점` : '🔒'}</span>
+            title={cand.violations.map(v => v.message).join(' / ')}>{eligible ? `${Math.round(cand.score)}점` : <Locked />}</span>
         )}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1">
@@ -67,11 +72,11 @@ export function PersonCard({ p, cand, dragging, onFocus, stickers, accepted, onS
       </div>
       {/* 높이를 바꾸지 않도록 요약 자리에 사유를 대신 표시한다(드래그 중 레이아웃 이동 방지) */}
       {dim && reason
-        ? <p className="mt-1.5 line-clamp-2 min-h-[2.1em] text-xs font-semibold" style={{ color: 'var(--warn)' }} title={cand?.violations.map(v => v.message).join(' / ')}>🔒 {VIOLATION_LABEL[reason.code] ?? ''} · {reason.message}{cand?.overridable ? ' (예외 가능)' : ''}</p>
+        ? <p className="mt-1.5 line-clamp-2 min-h-[2.1em] text-xs font-semibold" style={{ color: 'var(--warn)' }} title={cand?.violations.map(v => v.message).join(' / ')}><Icon as={Lock} size={13} /> {VIOLATION_LABEL[reason.code] ?? ''} · {reason.message}{cand?.overridable ? ' (예외 가능)' : ''}</p>
         : <p className="mt-1.5 line-clamp-2 min-h-[2.1em] text-xs" style={{ color: 'var(--muted)' }}>{p.ai_summary || p.detail}</p>}
       {cand && (drop.isOver || focused) && cand.chips.length > 0 && (
         <div className="absolute inset-x-2 top-full z-20 -mt-1 flex flex-wrap gap-1 rounded-b-xl p-1.5 shadow-lg" style={{ background: 'var(--surface)', border: '1px solid var(--sage)' }} aria-label="추천 이유">
-          {cand.chips.map(c => <span key={c.key} className="chip" style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}>{c.label}</span>)}
+          {cand.chips.map(c => <ChipView key={c.key} c={c} style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }} />)}
         </div>
       )}
       {stickers.length > 0 && (

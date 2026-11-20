@@ -5,6 +5,11 @@ import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { AiStatus, Settings } from '../../types'
 import { Field } from '../../components/ui'
+import { Icon, TypeIcon, Moon, Sun, CircleCheck, Circle } from '../../components/icons'
+
+/** 상태 표시: 연결됨은 세이지 체크, 꺼짐은 회색 빈 원 */
+const Status = ({ ok, on, off }: { ok: boolean; on: string; off: string }) =>
+  <span className="inline-flex items-center gap-1" style={{ color: ok ? 'var(--sage)' : 'var(--muted)' }}><Icon as={ok ? CircleCheck : Circle} size={15} />{ok ? on : off}</span>
 
 const W_LABEL: Record<string, string> = { need: '필요 적합도', urgency: '긴급도', vulnerability: '취약도', fairness: '공평성', proximity: '근접성' }
 const W_HINT: Record<string, string> = { need: '세부분류·의미 유사도', urgency: 'AI 긴급도 + 대기일수', vulnerability: '보호구분 + 취약 태그', fairness: '최근 12개월 수혜가 적을수록', proximity: '기탁자와 같은 동네' }
@@ -54,7 +59,7 @@ export default function SettingsPage() {
         </div>
         <details><summary className="cursor-pointer text-sm font-semibold">유형별 쿨다운 (비우면 기본값)</summary>
           <div className="mt-2 grid grid-cols-3 gap-2">
-            {TYPE_ORDER.map(t => <label key={t} className="text-xs">{TYPE_META[t].icon} {TYPE_META[t].short}
+            {TYPE_ORDER.map(t => <label key={t} className="text-xs"><TypeIcon type={t} size={13} /> {TYPE_META[t].short}
               <input className="input !min-h-9" type="number" min={0} max={36} value={s.cooldown_by_type[t] ?? ''} placeholder={String(s.cooldown_months)}
                 onChange={e => { const c = { ...s.cooldown_by_type }; if (e.target.value === '') delete c[t]; else c[t] = Number(e.target.value); setS({ ...s, cooldown_by_type: c }) }} /></label>)}
           </div>
@@ -67,7 +72,7 @@ export default function SettingsPage() {
         <section className="card space-y-2 p-4">
           <h2 className="font-bold">화면</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            테마 <button className="btn btn-sm" onClick={() => ui.set({ theme: ui.theme === 'dark' ? 'light' : 'dark' })}>{ui.theme === 'dark' ? '🌙 다크' : '☀️ 라이트'}</button>
+            테마 <button className="btn btn-sm" onClick={() => ui.set({ theme: ui.theme === 'dark' ? 'light' : 'dark' })}><Icon as={ui.theme === 'dark' ? Moon : Sun} size={15} />{ui.theme === 'dark' ? '다크' : '라이트'}</button>
             글자 크기 {[0, 1, 2].map(n => <button key={n} className={`btn btn-sm ${ui.fontScale === n ? 'btn-primary' : ''}`} onClick={() => ui.set({ fontScale: n as 0 | 1 | 2 })}>{['작게', '보통', '크게'][n]}</button>)}
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={ui.celebrate} onChange={e => ui.set({ celebrate: e.target.checked })} />완료 축하 효과</label>
           </div>
@@ -75,9 +80,9 @@ export default function SettingsPage() {
         <section className="card space-y-2 p-4" aria-live="polite">
           <h2 className="font-bold">AI 상태</h2>
           {ai.data && <ul className="space-y-1 text-sm">
-            <li>Ollama 서버: {ai.data.ollama?.ok ? '✅ 연결됨' : '⚪ 꺼져 있음'}</li>
-            <li>gemma4:e2b (추론·사유 생성): {ai.data.available ? '✅ 사용 가능' : '⚪ 사용 불가'}</li>
-            <li>bge-m3 (의미 유사도): {ai.data.embed_available ? '✅ 사용 가능' : '⚪ 사용 불가'}</li>
+            <li>Ollama 서버: <Status ok={!!ai.data.ollama?.ok} on="연결됨" off="꺼져 있음" /></li>
+            <li>gemma4:e2b (추론·사유 생성): <Status ok={!!ai.data.available} on="사용 가능" off="사용 불가" /></li>
+            <li>bge-m3 (의미 유사도): <Status ok={!!ai.data.embed_available} on="사용 가능" off="사용 불가" /></li>
             {ai.data.queue && <li>분석 큐: 완료 {ai.data.queue.done} · 대기 {ai.data.queue.waiting} · 실패 {ai.data.queue.failed}</li>}
             {!ai.data.enabled && <li style={{ color: 'var(--warn)' }}>AI 기능이 꺼져 있습니다(HAPPY_AI=0). 규칙 엔진만 동작합니다.</li>}
           </ul>}

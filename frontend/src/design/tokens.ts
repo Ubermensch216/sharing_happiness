@@ -1,13 +1,13 @@
 import type { TypeCode } from '../types'
 
-/** 유형 6색 고정: 색 + 아이콘 + 글자 3중 표기(색만으로 구분하지 않음) */
-export const TYPE_META: Record<TypeCode, { icon: string; name: string; short: string }> = {
-  MF: { icon: '🍚', name: '식사식품지원', short: '식품' },
-  HS: { icon: '🏠', name: '주거관련지원', short: '주거' },
-  CS: { icon: '💳', name: '현금상품권지원', short: '현금' },
-  ES: { icon: '🧴', name: '생필품지원', short: '생필품' },
-  MD: { icon: '🏥', name: '의료관련지원', short: '의료' },
-  OS: { icon: '✨', name: '기타서비스지원', short: '기타' },
+/** 유형은 색이 아니라 아이콘(components/icons.tsx 의 TYPE_ICON) + 글자로 구분한다. */
+export const TYPE_META: Record<TypeCode, { name: string; short: string }> = {
+  MF: { name: '식사식품지원', short: '식품' },
+  HS: { name: '주거관련지원', short: '주거' },
+  CS: { name: '현금상품권지원', short: '현금' },
+  ES: { name: '생필품지원', short: '생필품' },
+  MD: { name: '의료관련지원', short: '의료' },
+  OS: { name: '기타서비스지원', short: '기타' },
 }
 export const TYPE_ORDER: TypeCode[] = ['MF', 'HS', 'CS', 'ES', 'MD', 'OS']
 

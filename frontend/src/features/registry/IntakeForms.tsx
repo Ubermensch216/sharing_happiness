@@ -5,6 +5,7 @@ import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { CodeTable, Page, TypeCode } from '../../types'
 import { Field, Modal, ProtChip, TypeChip } from '../../components/ui'
+import { Icon, Sparkles, Camera, Check, TriangleAlert, Bot } from '../../components/icons'
 
 interface Preview { source: string; type: TypeCode; category: string; needs: { type: TypeCode; category: string; item: string }[]
   urgency: number; tags: string[]; summary: string; confidence: number }
@@ -20,11 +21,14 @@ function CategorySelect({ codes, type, value, onChange }: { codes?: CodeTable; t
   )
 }
 
-function RequestForm() {
+export interface PersonRef { id: number; name: string; district: string; protection_class: string }
+
+/** initial: 대상자 목록에서 바로 "요청 등록"을 눌렀을 때 그 사람을 미리 선택해 둔다. onSaved: 등록 성공 후 호출(창 닫기 등) */
+export function RequestForm({ initial, onSaved }: { initial?: PersonRef; onSaved?: () => void }) {
   const ui = useUi(); const qc = useQueryClient()
   const codes = useQuery({ queryKey: ['codes'], queryFn: () => api.get<CodeTable>('/api/codes'), staleTime: Infinity }).data
-  const [name, setName] = useState(''); const [prot, setProt] = useState('일반'); const [district, setDistrict] = useState('')
-  const [personId, setPersonId] = useState<number | null>(null)
+  const [name, setName] = useState(initial?.name ?? ''); const [prot, setProt] = useState(initial?.protection_class ?? '일반'); const [district, setDistrict] = useState(initial?.district ?? '')
+  const [personId, setPersonId] = useState<number | null>(initial?.id ?? null)
   const [type, setType] = useState<TypeCode>('MF'); const [text, setText] = useState('')
   const [pv, setPv] = useState<Preview | null>(null); const [busy, setBusy] = useState(false)
   const [category, setCategory] = useState('')
@@ -48,7 +52,8 @@ function RequestForm() {
         type: pv?.type || type, category: category || null, detail: text.trim() })
       ui.toast('ok', '요청을 등록했습니다. AI가 백그라운드에서 분석합니다.')
       setText(''); setPv(null); setName(''); setPersonId(null); setCategory('')
-      qc.invalidateQueries({ queryKey: ['board'] })
+      qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['manage'] })
+      onSaved?.()
     } catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) }
   }
   return (
@@ -66,15 +71,15 @@ function RequestForm() {
             ))}
           </ul>
         )}
-        {personId && <p className="text-sm" style={{ color: 'var(--sage)' }}>✓ 기존 대상자 #{personId} 로 등록합니다 <button className="underline" onClick={() => setPersonId(null)}>새 사람으로</button></p>}
+        {personId && <p className="text-sm" style={{ color: 'var(--sage)' }}><Icon as={Check} size={15} /> 기존 대상자 #{personId} 로 등록합니다 <button className="underline" onClick={() => setPersonId(null)}>새 사람으로</button></p>}
         <div className="grid grid-cols-2 gap-2">
           <Field label="보호구분"><select className="input" disabled={!!personId} value={prot} onChange={e => setProt(e.target.value)}>{(codes?.protection_classes ?? ['기초수급', '차상위', '일반']).map(p => <option key={p}>{p}</option>)}</select></Field>
           <Field label="행정동"><input className="input" disabled={!!personId} value={district} onChange={e => setDistrict(e.target.value)} /></Field>
         </div>
         <h3 className="pt-2 font-bold">② 어떤 도움이 필요한가요?</h3>
-        <Field label="등록 유형"><select className="input" value={type} onChange={e => setType(e.target.value as TypeCode)}>{TYPE_ORDER.map(t => <option key={t} value={t}>{TYPE_META[t].icon} {TYPE_META[t].name}</option>)}</select></Field>
+        <Field label="등록 유형"><select className="input" value={type} onChange={e => setType(e.target.value as TypeCode)}>{TYPE_ORDER.map(t => <option key={t} value={t}>{TYPE_META[t].name}</option>)}</select></Field>
         <Field label="요청 내용 (자유 문장)"><textarea className="input" rows={4} value={text} onChange={e => setText(e.target.value)} placeholder="예: 혼자 사시는 80대 어르신인데 보일러가 고장 나 난방비도 없고 쌀도 떨어졌어요" /></Field>
-        <button className="btn btn-primary" onClick={analyze} disabled={busy}>{busy ? '분석 중…' : '✨ AI로 분석'}</button>
+        <button className="btn btn-primary" onClick={analyze} disabled={busy}>{busy ? '분석 중…' : <><Icon as={Sparkles} size={15} />AI로 분석</>}</button>
       </section>
       <section className="card space-y-3 p-4" aria-live="polite">
         <h3 className="font-bold">③ 분석 미리보기</h3>
@@ -85,7 +90,7 @@ function RequestForm() {
               <span className="chip">긴급도 {pv.urgency}/5</span>
               {pv.tags.map(t => <span key={t} className="chip">{t}</span>)}
               <span className="chip" style={{ color: pv.confidence < 0.6 ? 'var(--warn)' : 'var(--sage)' }}>신뢰도 {Math.round(pv.confidence * 100)}%</span>
-              <span className="chip">{pv.source === 'llm' ? '✨ AI' : '규칙 분석'}</span>
+              <span className="chip">{pv.source === 'llm' ? <><Icon as={Sparkles} size={12} />AI</> : '규칙 분석'}</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <Field label="유형(수정 가능)"><select className="input" value={pv.type} onChange={e => { setPv({ ...pv, type: e.target.value as TypeCode }); setCategory('') }}>{TYPE_ORDER.map(t => <option key={t} value={t}>{TYPE_META[t].name}</option>)}</select></Field>
@@ -99,7 +104,7 @@ function RequestForm() {
   )
 }
 
-function ResourceForm() {
+export function ResourceForm({ onSaved }: { onSaved?: () => void }) {
   const ui = useUi(); const qc = useQueryClient()
   const codes = useQuery({ queryKey: ['codes'], queryFn: () => api.get<CodeTable>('/api/codes'), staleTime: Infinity }).data
   const [text, setText] = useState(''); const [pv, setPv] = useState<ResPreview | null>(null); const [busy, setBusy] = useState(false)
@@ -121,7 +126,8 @@ function ResourceForm() {
       await api.post('/api/resources', { donor: f.donor.trim() ? { name: f.donor.trim(), phone: f.phone, addr: f.addr } : undefined, type: f.type, category: f.category || undefined,
         description: f.description.trim(), unit_price: f.price, qty_total: f.qty, expires_at: f.expires || undefined })
       ui.toast('ok', '자원을 등록했습니다'); setText(''); setPv(null); setF(s => ({ ...s, description: '', category: '', qty: 1, price: 0, expires: '' }))
-      qc.invalidateQueries({ queryKey: ['board'] })
+      qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['manage'] })
+      onSaved?.()
     } catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) }
   }
   return (
@@ -130,8 +136,8 @@ function ResourceForm() {
         <h3 className="font-bold">기탁 내용 입력</h3>
         <Field label="문장으로 입력"><textarea className="input" rows={3} value={text} onChange={e => setText(e.target.value)} placeholder="예: 백미 10kg 5포대, 유통기한 2027-03-01" /></Field>
         <div className="flex flex-wrap gap-2">
-          <button className="btn" onClick={analyze} disabled={busy}>✨ 문장 분석</button>
-          <button className="btn" onClick={() => fileRef.current?.click()} disabled={busy}>📷 사진으로 채우기</button>
+          <button className="btn" onClick={analyze} disabled={busy}><Icon as={Sparkles} size={15} />문장 분석</button>
+          <button className="btn" onClick={() => fileRef.current?.click()} disabled={busy}><Icon as={Camera} size={15} />사진으로 채우기</button>
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={e => { const file = e.target.files?.[0]; if (file) photo(file); e.target.value = '' }} />
         </div>
         {pv && <p className="text-xs" style={{ color: 'var(--muted)' }}>분석: {pv.source === 'vision' ? '사진(AI 비전)' : pv.source === 'llm' ? 'AI' : '규칙'} · 신뢰도 {Math.round(pv.confidence * 100)}% — 아래 값을 확인·수정하세요.</p>}
@@ -165,7 +171,7 @@ interface ExcelPreview {
 interface MapDialog { file: File; pv: ExcelPreview; choice: Record<string, string>; done: (m: Record<string, string> | null) => void }
 const KIND_NAME: Record<string, string> = { beneficiaries: '대상자', resources: '자원', allocations: '배부' }
 
-function ExcelImport() {
+export function ExcelImport() {
   const ui = useUi(); const qc = useQueryClient()
   const [results, setResults] = useState<ImportResult[]>([]); const [busy, setBusy] = useState(false)
   const [dlg, setDlg] = useState<MapDialog | null>(null)
@@ -227,7 +233,7 @@ function ExcelImport() {
               ))}
             </tbody>
           </table>
-          {dupFields.length > 0 && <p className="mt-3 text-sm font-semibold" role="alert" style={{ color: 'var(--danger)' }}>⚠ 한 항목({dupFields.map(f => dlg.pv.fields.find(x => x.field === f)?.label ?? f).join(', ')})에 열이 둘 이상 연결되어 있습니다. 하나만 남기고 나머지는 (무시)로 바꾸세요.</p>}
+          {dupFields.length > 0 && <p className="mt-3 text-sm font-semibold" role="alert" style={{ color: 'var(--danger)' }}><Icon as={TriangleAlert} size={15} /> 한 항목({dupFields.map(f => dlg.pv.fields.find(x => x.field === f)?.label ?? f).join(', ')})에 열이 둘 이상 연결되어 있습니다. 하나만 남기고 나머지는 (무시)로 바꾸세요.</p>}
           <div className="mt-4 flex justify-end gap-2">
             <button className="btn" onClick={() => { dlg.done(null); setDlg(null) }}>이 파일 건너뛰기</button>
             <button className="btn btn-primary" disabled={dupFields.length > 0} onClick={() => { dlg.done(dlg.choice); setDlg(null) }}>이 연결로 가져오기</button>
@@ -244,7 +250,7 @@ function ExcelImport() {
                 {r.unmapped_headers.length > 0 && <span style={{ color: 'var(--warn)' }}> · 인식 못한 열: {r.unmapped_headers.join(', ')}</span>}</li>
             ))}
           </ul>
-          {results.at(-1)!.ai_queued > 0 && <p className="mt-2 text-sm">🤖 AI 분석 {results.at(-1)!.ai_queued}건이 백그라운드에서 진행됩니다. 지금도 규칙 기반으로 바로 매칭할 수 있습니다.</p>}
+          {results.at(-1)!.ai_queued > 0 && <p className="mt-2 text-sm"><Icon as={Bot} size={15} /> AI 분석 {results.at(-1)!.ai_queued}건이 백그라운드에서 진행됩니다. 지금도 규칙 기반으로 바로 매칭할 수 있습니다.</p>}
         </section>
       )}
       {report && (
@@ -267,20 +273,6 @@ function ExcelImport() {
           )}
         </section>
       )}
-    </div>
-  )
-}
-
-export default function IntakePage() {
-  const [tab, setTab] = useState<'request' | 'resource' | 'excel'>('request')
-  return (
-    <div>
-      <div className="mb-4 flex gap-2" role="tablist" aria-label="등록 방식">
-        {([['request', '📝 요청 등록'], ['resource', '📦 자원 등록'], ['excel', '📊 엑셀 가져오기']] as const).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={`btn ${tab === k ? 'btn-primary' : ''}`} onClick={() => setTab(k)}>{l}</button>
-        ))}
-      </div>
-      {tab === 'request' ? <RequestForm /> : tab === 'resource' ? <ResourceForm /> : <ExcelImport />}
     </div>
   )
 }

@@ -6,16 +6,19 @@ import { useServerEvents } from './lib/sse'
 import { Toasts } from './components/Toasts'
 import { CommandPalette } from './components/CommandPalette'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { Icon, Leaf, Search, Columns3, ClipboardList, ScanSearch, ChartColumn, Settings, type LucideIcon } from './components/icons'
 import type { AiStatus, Board } from './types'
 
 const BoardPage = lazy(() => import('./features/board/BoardPage'))
-const IntakePage = lazy(() => import('./features/intake/IntakePage'))
+const RegistryPage = lazy(() => import('./features/registry/RegistryPage'))
 const ReviewPage = lazy(() => import('./features/review/ReviewPage'))
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'))
-const ManagePage = lazy(() => import('./features/manage/ManagePage'))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'))
 
-const NAV: [Page, string][] = [['board', '🎯 매칭 보드'], ['intake', '📝 빠른 등록'], ['review', '🔎 AI 검토함'], ['dashboard', '📊 현황'], ['manage', '🗂 관리'], ['settings', '⚙ 설정']]
+const NAV: [Page, string, LucideIcon][] = [
+  ['board', '매칭 보드', Columns3], ['registry', '등록/관리', ClipboardList], ['review', 'AI 검토함', ScanSearch],
+  ['dashboard', '현황', ChartColumn], ['settings', '설정', Settings],
+]
 
 function Ring({ percent }: { percent: number }) {
   const r = 15, c = 2 * Math.PI * r
@@ -30,8 +33,8 @@ function Ring({ percent }: { percent: number }) {
 }
 
 function Confetti() {
-  const colors = ['#c8472f', '#4f7d59', '#d9a12a', '#1d5fa8', '#6d3fb0']
-  return <div className="confetti" aria-hidden>{Array.from({ length: 60 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, background: colors[i % 5], animationDelay: `${(i % 12) * 80}ms` }} />)}</div>
+  const colors = ['#c8472f', '#4f7d59', '#9dbfa5', '#e7a898']   // 팔레트(테라코타·세이지)의 진한/옅은 톤만 사용
+  return <div className="confetti" aria-hidden>{Array.from({ length: 60 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, background: colors[i % colors.length], animationDelay: `${(i % 12) * 80}ms` }} />)}</div>
 }
 
 export default function App() {
@@ -68,18 +71,25 @@ export default function App() {
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b backdrop-blur" style={{ background: 'color-mix(in srgb, var(--bg) 88%, transparent)', borderColor: 'var(--line)' }}>
         <div className="mx-auto flex max-w-[1800px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
-          <h1 className="text-lg font-extrabold tracking-tight">🌱 행복나눔</h1>
-          <input type="month" className="input !min-h-9 w-40" aria-label="배분 월" value={ui.month} onChange={e => e.target.value && ui.set({ month: e.target.value })} />
+          <div className="flex items-center gap-3">
+            <h1 className="flex items-center gap-2.5 text-[1.6875rem] font-extrabold leading-tight tracking-tight">
+              <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: 'var(--sage)', color: '#fff' }}><Icon as={Leaf} size={22} /></span>
+              행복나눔
+            </h1>
+            <input type="month" className="month-picker" aria-label="배분 월 선택" title="클릭해서 다른 달을 선택" value={ui.month}
+              onClick={e => { try { e.currentTarget.showPicker?.() } catch { /* 사용자 동작이 아니면 무시 */ } }}
+              onChange={e => e.target.value && ui.set({ month: e.target.value })} />
+          </div>
           <nav className="flex flex-wrap gap-1" aria-label="주 메뉴">
-            {NAV.map(([k, l]) => (
+            {NAV.map(([k, l, I]) => (
               <button key={k} aria-current={ui.page === k ? 'page' : undefined} onClick={() => ui.set({ page: k })} className="btn btn-sm" style={ui.page === k ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}>
-                {l}{k === 'review' && !!review.data?.count && <span className="chip ml-1" style={{ background: 'var(--accent)', color: 'var(--accent-fg)', borderColor: 'transparent' }}>{review.data.count}</span>}
+                <Icon as={I} size={16} />{l}{k === 'review' && !!review.data?.count && <span className="chip ml-1" style={{ background: 'var(--accent)', color: 'var(--accent-fg)', borderColor: 'transparent' }}>{review.data.count}</span>}
               </button>
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-3">
-            <button className="btn btn-sm" onClick={() => ui.set({ paletteOpen: true })} aria-label="명령창 열기 (Ctrl+K)">🔍 <span className="hidden sm:inline">무엇을 도와드릴까요?</span> <kbd className="chip">Ctrl+K</kbd></button>
-            <span className="chip" style={{ color: aiColor }} title="모든 추론은 이 PC의 Ollama에서만 수행됩니다">● {aiPill}</span>
+            <button className="btn btn-sm" onClick={() => ui.set({ paletteOpen: true })} aria-label="명령창 열기 (Ctrl+K)"><Icon as={Search} size={16} /><span className="hidden sm:inline">무엇을 도와드릴까요?</span> <kbd className="chip">Ctrl+K</kbd></button>
+            <span className="chip" style={{ color: aiColor }} title="모든 추론은 이 PC의 Ollama에서만 수행됩니다"><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'currentColor' }} />{aiPill}</span>
             <Ring percent={pct} />
           </div>
         </div>
@@ -88,10 +98,9 @@ export default function App() {
         <ErrorBoundary resetKey={ui.page}>
           <Suspense fallback={<p role="status" className="p-8 text-center">불러오는 중…</p>}>
             {ui.page === 'board' && <BoardPage />}
-            {ui.page === 'intake' && <IntakePage />}
+            {ui.page === 'registry' && <RegistryPage />}
             {ui.page === 'review' && <ReviewPage />}
             {ui.page === 'dashboard' && <DashboardPage />}
-            {ui.page === 'manage' && <ManagePage />}
             {ui.page === 'settings' && <SettingsPage />}
           </Suspense>
         </ErrorBoundary>
