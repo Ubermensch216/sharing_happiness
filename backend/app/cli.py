@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         if not (config.FRONTEND_DIST / "index.html").exists():
             print(f"[경고] 화면 파일이 없습니다: {config.FRONTEND_DIST}  (setup.bat 을 실행하세요)")
         if a.lan:
-            print("⚠ LAN 공유 모드: 같은 네트워크의 누구나 접속할 수 있고 로그인이 없습니다. 신뢰할 수 있는 망에서만 사용하세요.")
+            print("[주의] LAN 공유 모드: 같은 네트워크의 누구나 접속할 수 있고 로그인이 없습니다. 신뢰할 수 있는 망에서만 사용하세요.")
         print(f"서버를 시작합니다… 준비되면 {url} 이 열립니다 (보통 3~10초).")
         if a.open:
             open_browser_when_ready(a.port)

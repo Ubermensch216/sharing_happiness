@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..ai.vectors import sim_to_need
-from ..codes import PROTECTION_WEIGHT, TYPE_ICONS
+from ..codes import PROTECTION_WEIGHT
 from ..db.models import Request, Resource
 from .context import MatchContext
 from .eligibility import request_categories, request_types
@@ -105,16 +105,15 @@ def _chips(ctx, req, res, rf, protection, x, cat_match, contrib) -> list[dict]:
     cand = []
     for k in FACTORS:
         if k == "need":
-            label = f"{TYPE_ICONS.get(res.type, '')} 세부분류 일치" if cat_match else (
-                "유형 일치" if x["need"] >= 0.6 else "유형 불일치")
+            label = "세부분류 일치" if cat_match else ("유형 일치" if x["need"] >= 0.6 else "유형 불일치")
         elif k == "urgency":
-            label = f"⏰ {rf.wait_days}일 대기"
+            label = f"{rf.wait_days}일 대기"
         elif k == "vulnerability":
-            label = f"🏷 {protection}"
+            label = f"{protection}"
         elif k == "fairness":
-            label = "⚖ 최근 수혜 적음" if x["fairness"] >= 0.7 else "⚖ 수혜 이력 있음"
+            label = "최근 수혜 적음" if x["fairness"] >= 0.7 else "수혜 이력 있음"
         else:
-            label = "📍 같은 동네" if x["proximity"] >= 1.0 else ("📍 인접 동네" if x["proximity"] >= 0.6 else "📍 먼 동네")
+            label = "같은 동네" if x["proximity"] >= 1.0 else ("인접 동네" if x["proximity"] >= 0.6 else "먼 동네")
         cand.append((contrib[k], k, label))
     cand.sort(reverse=True)
     return [{"key": k, "label": label, "points": c} for c, k, label in cand[:3]]

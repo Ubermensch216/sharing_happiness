@@ -10,6 +10,7 @@ import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { AllocationData, Board, Candidate, PersonCardData, ResourceCardData, TypeCode } from '../../types'
 import { Empty } from '../../components/ui'
+import { Icon, TypeIcon, User, Lock, PartyPopper } from '../../components/icons'
 import { AutopilotPanel } from './AutopilotPanel'
 import { DeckCard, DeckCardView } from './DeckCard'
 import { OverrideDialog } from './OverrideDialog'
@@ -29,12 +30,12 @@ const collision: CollisionDetection = (args) => {
 
 function Lane({ type, count, active, onClick }: { type: TypeCode | ''; count: number; active: boolean; onClick: () => void }) {
   const drop = useDroppable({ id: type ? `lane-${type}` : 'lane-all', disabled: !type })
-  const label = type ? `${TYPE_META[type].icon} ${TYPE_META[type].short}` : '전체'
+  const label = type ? <><TypeIcon type={type} size={14} />{TYPE_META[type].short}</> : '전체'
   return (
     <button ref={drop.setNodeRef} onClick={onClick} aria-pressed={active} className="chip min-h-9 px-3 text-sm"
       title={type ? '자원을 여기에 놓으면 이 유형에서 가장 적합한 사람에게 자동 배정됩니다' : undefined}
       style={{
-        ...(active ? { background: type ? `var(--t-${type}-bg)` : 'var(--text)', color: type ? `var(--t-${type})` : 'var(--bg)', borderColor: type ? `var(--t-${type})` : 'var(--text)' } : {}),
+        ...(active ? { background: type ? 'var(--sage-soft)' : 'var(--text)', color: type ? 'var(--sage)' : 'var(--bg)', borderColor: type ? 'var(--sage)' : 'var(--text)' } : {}),
         ...(drop.isOver ? { outline: '3px solid var(--sage)', transform: 'scale(1.06)' } : {}),
       }}>
       {label} <span className="opacity-70">{count}</span>
@@ -317,7 +318,7 @@ export default function BoardPage() {
         <section aria-label="자원 덱" className="flex min-w-0 flex-col gap-3 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto lg:pr-1">
           <h2 className="text-sm font-bold">자원 덱 <span className="chip">{board.resources.length}</span>
             {board.progress.completed_resources > 0 && <span className="ml-1 text-xs font-normal" style={{ color: 'var(--muted)' }}>(소진 {board.progress.completed_resources})</span>}</h2>
-          {foc && <p className="rounded-lg p-2 text-xs" style={{ background: 'var(--sage-soft)' }}>👤 <b>{foc.name}</b>에게 맞는 순서로 정렬됨 <button className="underline" onClick={() => ui.set({ focusRequest: null })}>해제</button></p>}
+          {foc && <p className="rounded-lg p-2 text-xs" style={{ background: 'var(--sage-soft)' }}><Icon as={User} size={13} /> <b>{foc.name}</b>에게 맞는 순서로 정렬됨 <button className="underline" onClick={() => ui.set({ focusRequest: null })}>해제</button></p>}
           <div className="flex gap-3 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible" role="list">
             {resources.length === 0 && <Empty>배분할 자원이 없습니다.<br />[등록/관리]에서 자원을 추가하세요.</Empty>}
             {resources.map(r => (
@@ -365,9 +366,9 @@ export default function BoardPage() {
             <p className="mb-2 text-xs" style={{ color: 'var(--muted)' }}>필터 적용 중 {ui.filterTag && <b>#{ui.filterTag} </b>}
               <button className="underline" onClick={() => ui.set({ filterType: '', filterProtection: '', filterTag: '', filterText: '' })}>모두 해제</button></p>
           )}
-          {sel && <p className="mb-2 rounded-lg p-2 text-xs" style={{ background: `var(--t-${sel.type}-bg)` }}>{sel.type_icon} <b>{sel.description}</b> 기준 적합도가 표시됩니다. 사람 카드가 <b>초록으로 진하게</b> 빛날수록 적합하며, 🔒는 현재 배정할 수 없는 사람입니다. {ui.sortBy === 'wait' || ui.sortBy === 'name' ? <button className="underline" onClick={() => ui.set({ sortBy: 'auto' })}>적합도 순으로 정렬</button> : null}</p>}
+          {sel && <p className="mb-2 rounded-lg p-2 text-xs" style={{ background: 'var(--surface-2)' }}><TypeIcon type={sel.type} size={14} /> <b>{sel.description}</b> 기준 적합도가 표시됩니다. 사람 카드가 <b>초록으로 진하게</b> 빛날수록 적합하며, <Icon as={Lock} size={13} />는 현재 배정할 수 없는 사람입니다. {ui.sortBy === 'wait' || ui.sortBy === 'name' ? <button className="underline" onClick={() => ui.set({ sortBy: 'auto' })}>적합도 순으로 정렬</button> : null}</p>}
           {noData ? <Empty>데이터가 없습니다. <button className="underline font-bold" onClick={() => ui.set({ page: 'registry', registryTab: 'import' })}>등록/관리 → 엑셀 가져오기</button>로 시작하세요.</Empty>
-            : board.requests.length === 0 && board.progress.confirmed > 0 ? <Empty><span className="text-lg font-bold">🎉 {board.month} 열린 요청을 모두 처리했습니다</span><br />확정 {board.progress.confirmed}건 · <button className="underline" onClick={() => ui.set({ page: 'registry', registryTab: 'allocations' })}>배부 명단 출력하기</button></Empty>
+            : board.requests.length === 0 && board.progress.confirmed > 0 ? <Empty><Icon as={PartyPopper} size={30} style={{ color: 'var(--sage)' }} /><span className="mt-2 text-lg font-bold">{board.month} 열린 요청을 모두 처리했습니다</span><br />확정 {board.progress.confirmed}건 · <button className="underline" onClick={() => ui.set({ page: 'registry', registryTab: 'allocations' })}>배부 명단 출력하기</button></Empty>
             : requests.length === 0 ? <Empty>조건에 맞는 사람이 없습니다.</Empty>
             : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {requests.map(p => (
@@ -389,7 +390,7 @@ export default function BoardPage() {
       <DragOverlay dropAnimation={{ duration: 220 }}>
         {activeRes && <div className="relative w-64"><DeckCardView r={activeRes} lift />{qtyShown > 1 && <span className="chip absolute -right-2 -top-2" style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}>×{qtyShown}</span>}</div>}
         {activePerson && <div className="w-60"><PersonCardView p={activePerson} lift /></div>}
-        {activeDraft && <span className="chip lift" style={{ background: `var(--t-${activeDraft.type}-bg)`, color: `var(--t-${activeDraft.type})` }}>{activeDraft.type_icon} {activeDraft.description} ×{activeDraft.qty}</span>}
+        {activeDraft && <span className="chip lift" style={{ background: 'var(--surface-2)', color: 'var(--text)' }}><TypeIcon type={activeDraft.type} size={14} />{activeDraft.description} ×{activeDraft.qty}</span>}
       </DragOverlay>
 
       {active?.kind === 'resource' && <p className="sr-only" aria-live="polite">수량 {qtyShown}개</p>}

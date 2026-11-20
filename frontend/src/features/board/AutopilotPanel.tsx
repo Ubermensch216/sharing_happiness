@@ -3,8 +3,9 @@ import { api } from '../../api'
 import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { TypeCode } from '../../types'
+import { Icon, TypeIcon, Sparkles } from '../../components/icons'
 
-/** ✨ AI 자동 배치: 범위(전체/유형)와 전략(긴급 우선 ↔ 공평 분배)만 노출한다. */
+/** AI 자동 배치: 범위(전체/유형)와 전략(긴급 우선 ↔ 공평 분배)만 노출한다. */
 export function AutopilotPanel({ month, selectedResource, onDone }: { month: string; selectedResource: number | null; onDone: (n: number) => void }) {
   const ui = useUi()
   const [types, setTypes] = useState<TypeCode[]>([])
@@ -27,12 +28,12 @@ export function AutopilotPanel({ month, selectedResource, onDone }: { month: str
   const toggle = (t: TypeCode) => setTypes(s => s.includes(t) ? s.filter(x => x !== t) : [...s, t])
   return (
     <section className="card p-3" aria-label="AI 자동 배치">
-      <h3 className="mb-2 text-sm font-bold">✨ AI 자동 배치</h3>
+      <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold"><Icon as={Sparkles} size={16} style={{ color: 'var(--sage)' }} />AI 자동 배치</h3>
       <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="대상 유형">
         {TYPE_ORDER.map(t => (
           <button key={t} type="button" aria-pressed={types.includes(t)} onClick={() => toggle(t)} className="chip"
-            style={types.includes(t) ? { background: `var(--t-${t}-bg)`, color: `var(--t-${t})`, borderColor: `var(--t-${t})` } : undefined}>
-            {TYPE_META[t].icon} {TYPE_META[t].short}
+            style={types.includes(t) ? { background: 'var(--sage-soft)', color: 'var(--sage)', borderColor: 'var(--sage)' } : undefined}>
+            <TypeIcon type={t} size={13} />{TYPE_META[t].short}
           </button>
         ))}
       </div>
@@ -42,7 +43,7 @@ export function AutopilotPanel({ month, selectedResource, onDone }: { month: str
       <label className="block text-xs font-semibold" htmlFor="strategy">전략</label>
       <input id="strategy" type="range" min={0} max={1} step={0.05} value={ui.strategy} onChange={e => ui.set({ strategy: Number(e.target.value) })} className="w-full" aria-valuetext={ui.strategy < 0.4 ? '긴급 우선' : ui.strategy > 0.6 ? '공평 분배' : '균형'} />
       <div className="flex justify-between text-xs" style={{ color: 'var(--muted)' }}><span>긴급 우선</span><span>공평 분배</span></div>
-      <button className="btn btn-primary mt-3 w-full" disabled={busy} onClick={run}>{busy ? '배치 계산 중…' : '✨ AI 자동 배치'}</button>
+      <button className="btn btn-primary mt-3 w-full" disabled={busy} onClick={run}>{busy ? '배치 계산 중…' : <><Icon as={Sparkles} size={16} />AI 자동 배치</>}</button>
     </section>
   )
 }

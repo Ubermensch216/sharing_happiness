@@ -10,7 +10,8 @@ TYPES: dict[str, str] = {
     "OS": "기타서비스지원",
 }
 
-TYPE_ICONS = {"MF": "🍚", "HS": "🏠", "CS": "💳", "ES": "🧴", "MD": "🏥", "OS": "✨"}
+# 유형별 아이콘 식별자(lucide 아이콘 이름). 화면은 이 값 대신 유형 코드로 아이콘을 고르며, 이모지는 쓰지 않는다.
+TYPE_ICONS = {"MF": "utensils", "HS": "house", "CS": "wallet", "ES": "shopping-basket", "MD": "stethoscope", "OS": "shapes"}
 
 CATEGORIES: dict[str, list[str]] = {
     "MF": ["MF_RICE", "MF_RAMEN", "MF_KIMCHI", "MF_GROCERY", "MF_FOODMARKET", "MF_ETC"],
