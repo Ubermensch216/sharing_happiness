@@ -27,39 +27,31 @@
 | 구분 | 배포 패키지(`sharing_happiness_deploy.zip`) 사용 시 | 소스에서 직접 빌드 시 |
 |---|---|---|
 | 운영체제 | Windows 10 / 11 (64bit) | Windows 10 / 11 (64bit) |
-| **Python** | **3.12 이상 필수** (설치 시 `Add python.exe to PATH` 체크) | **3.12 이상 필수** |
-| **Node.js** | **불필요** (`frontend/dist` 사전 빌드 포함) | 20 이상 (화면 재빌드용) |
-| **AI 기능 (선택)** | RAM 16GB 권장 · [Ollama](https://ollama.com) + `gemma4:e2b`, `bge-m3` | 동일 |
+| **Python** | **3.12 이상 (`setup.bat` 실행 시 없으면 자동 설치)** | **3.12 이상 (`setup.bat` 자동 설치)** |
+| **Node.js** | **불필요** (`frontend/dist` 사전 빌드 포함) | 20 이상 (`setup.bat` 실행 시 없으면 자동 설치) |
+| **AI 기능 (선택)** | RAM 16GB 권장 · [Ollama](https://ollama.com) + `gemma4:e2b`, `bge-m3` (`setup.bat` 자동 설치) | 동일 |
 | 브라우저 | Chrome / Edge 최신 버전 | 동일 |
 
-> **AI 없이도 완전 동작합니다.** PC 사양이 낮거나 인터넷이 제한된 환경에서도 규칙 기반 매칭 보드, 자동 배치 최적화, 지원 상담, 엑셀 입출력 등 모든 핵심 기능이 그대로 동작합니다.
+> **아무것도 설치되지 않은 새 Windows PC에서도 바로 됩니다.** `setup.bat`을 실행하면 Python 3.12·가상환경·패키지·Ollama·AI 모델까지 **없는 환경을 스스로 판별해 자동으로 내려받아 설치**합니다. 또한 AI 없이도 규칙 기반 매칭 보드, 자동 배치 최적화, 지원 상담, 엑셀 입출력 등 모든 핵심 기능이 그대로 동작합니다.
 
 ---
 
 ## 2. 설치 방법 (완벽 가이드)
 
-### 2.1 사전 준비: Python 설치 확인
-
-1. [python.org/downloads](https://www.python.org/downloads/) 에서 **Python 3.12 이상**을 내려받아 설치합니다.
-2. 설치 첫 화면 하단의 **`Add python.exe to PATH`** 체크박스를 **반드시 선택**한 뒤 설치를 진행합니다.
-3. 설치 후 명령 프롬프트(`cmd`)에서 아래 명령으로 버전을 확인합니다.
-   ```bat
-   python --version
-   ```
-
-### 2.2 배포 폴더 준비 및 최초 1회 설치 (`setup.bat`)
+### 2.1 배포 폴더 준비 및 최초 1회 통합 설치 (`setup.bat`)
 
 1. 배포 파일(`sharing_happiness_deploy.zip`)을 원하는 위치(예: `C:\sharing_happiness`)에 압축 해제합니다.  
    *(한글·공백이 적은 경로를 권장합니다.)*
-2. 폴더 안의 **`setup.bat`** 을 더블클릭합니다.
-3. `setup.bat` 이 다음 5단계를 자동으로 수행합니다.
-   - **[1/5] Python 가상환경 생성**: `backend\.venv` 폴더를 만듭니다.
-   - **[2/5] 필수 백엔드 패키지 설치**: 초경량 런타임 패키지 6종(`fastapi`, `uvicorn`, `sqlalchemy`, `openpyxl`, `httpx`, `python-multipart`)만 빠르게 설치합니다.
-   - **[3/5] 화면 파일 확인**: 배포 패키지에는 사전 빌드된 `frontend\dist`가 포함되어 있어 즉시 통과합니다. *(소스 배포판에서 `dist`가 없을 때만 Node.js로 자동 빌드)*
-   - **[4/5] Ollama 확인 및 설치 (선택)**: 로컬 AI 실행기인 Ollama가 없으면 `winget` 또는 공식 설치 파일로 설치를 시도합니다.
-   - **[5/5] AI 모델 다운로드 (선택)**: 추론 모델(`gemma4:e2b`)과 의미 유사도 모델(`bge-m3`)을 내려받습니다. *(용량이 크므로 네트워크 환경에 따라 수 분 걸릴 수 있으며, 실패해도 규칙 기반 기능은 정상 동작)*
+2. 폴더 안의 **`setup.bat`** 을 더블클릭합니다. *(최초 1회 인터넷 연결 필요)*
+3. `setup.bat` 이 다음 6단계를 **전자동으로** 수행합니다.
+   - **[1/6] Python 3.12+ 확인 및 자동 설치**: PC에 Python 3.12 이상이 없거나 Windows Store 빈 스텁만 있는 경우, `winget` 또는 공식 설치 파일(`python-3.12.10-amd64.exe`)을 자동으로 내려받아 사용자 경로(관리자 권한 불필요, PATH 자동 등록)에 무인 설치합니다.
+   - **[2/6] Python 가상환경 준비**: `backend\.venv` 폴더를 생성합니다(다른 PC에서 복사해 온 가상환경이 있으면 현재 PC에 맞게 자동 재생성).
+   - **[3/6] 필수 백엔드 패키지 설치**: 초경량 런타임 패키지 6종(`fastapi`, `uvicorn`, `sqlalchemy`, `openpyxl`, `httpx`, `python-multipart`)만 빠르게 설치합니다.
+   - **[4/6] 화면 파일 확인 및 빌드**: 배포 패키지에는 사전 빌드된 `frontend\dist`가 포함되어 있어 즉시 통과합니다. *(만약 `frontend\dist`가 없는 소스 상태라면 Node.js LTS도 자동 설치 후 화면을 빌드합니다.)*
+   - **[5/6] Ollama 확인 및 자동 설치 (선택)**: 로컬 AI 실행기인 Ollama가 없으면 `winget` 또는 공식 설치 파일(`OllamaSetup.exe`)을 내려받아 자동 설치하고 서버를 기동합니다.
+   - **[6/6] AI 모델 다운로드 (선택)**: 추론 모델(`gemma4:e2b`)과 의미 유사도 모델(`bge-m3`)을 내려받습니다. *(용량이 크므로 네트워크 환경에 따라 수 분 걸릴 수 있으며, 실패해도 규칙 기반 기능은 정상 동작)*
 
-### 2.3 (선택) AI 기능만 나중에 수동으로 켜기
+### 2.2 (선택) AI 기능만 나중에 수동으로 켜기
 
 최초 설치 때 네트워크 문제로 AI 설치를 건너뛰었다면, 나중에 [ollama.com](https://ollama.com)에서 Ollama를 설치한 뒤 명령 프롬프트에서 아래 두 줄만 실행하면 자동으로 연결됩니다.
 
