@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api'
 import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { AiStatus, Branding, Settings } from '../../types'
-import { Field } from '../../components/ui'
-import { Icon, TypeIcon, Moon, Sun, CircleCheck, Circle, Leaf } from '../../components/icons'
+import { Field, ProtChip } from '../../components/ui'
+import { Icon, TypeIcon, Moon, Sun, CircleCheck, Circle, Leaf, Pencil, Plus, Trash2, SlidersHorizontal, Database, Server, type LucideIcon } from '../../components/icons'
 
 const LOGO_PX = 256
 
@@ -74,21 +74,19 @@ const Status = ({ ok, on, off }: { ok: boolean; on: string; off: string }) =>
 const W_LABEL: Record<string, string> = { need: '필요 적합도', urgency: '긴급도', vulnerability: '취약도', fairness: '공평성', proximity: '근접성' }
 const W_HINT: Record<string, string> = { need: '세부분류·의미 유사도', urgency: 'AI 긴급도 + 대기일수', vulnerability: '보호구분 + 취약 태그', fairness: '최근 12개월 수혜가 적을수록', proximity: '기탁자와 같은 동네' }
 
-export default function SettingsPage() {
+/* ───────────── 매칭 기준: 점수 가중치 + 배분 규칙 ───────────── */
+function RulesPanel() {
   const ui = useUi(); const qc = useQueryClient()
   const sq = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/api/settings') })
-  const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<AiStatus>('/api/ai/status'), refetchInterval: 8000 })
-  const backups = useQuery({ queryKey: ['backups'], queryFn: () => api.get<{ name: string; size: number; at: string }[]>('/api/backups') })
-  const audit = useQuery({ queryKey: ['audit'], queryFn: () => api.get<{ items: any[]; total: number }>('/api/audit?size=40') })
   const [s, setS] = useState<Settings | null>(null)
-  const [adj, setAdj] = useState('')
-  useEffect(() => { if (sq.data) { setS(sq.data); setAdj(sq.data.district_adjacency.map(p => p.join(',')).join('\n')) } }, [sq.data])
+  useEffect(() => { if (sq.data) setS(sq.data) }, [sq.data])
   if (!s) return <p role="status">불러오는 중…</p>
 
   const save = async () => {
     try {
-      const district_adjacency = adj.split('\n').map(l => l.split(',').map(x => x.trim()).filter(Boolean)).filter(p => p.length === 2)
-      const out = await api.put<Settings>('/api/settings', { ...s, district_adjacency })
+      // 이 화면이 다루는 항목만 보낸다(행정동 인접표 등 다른 화면의 값을 오래된 값으로 덮어쓰지 않도록)
+      const { weights, cooldown_months, cooldown_by_type, max_monthly_allocations, min_auto_score, expiry_soon_days } = s
+      const out = await api.put<Settings>('/api/settings', { weights, cooldown_months, cooldown_by_type, max_monthly_allocations, min_auto_score, expiry_soon_days })
       setS(out); qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['audit'] }); qc.invalidateQueries({ queryKey: ['settings'] })
       ui.toast('ok', '설정을 저장했습니다')
     } catch (e: any) { ui.toast('error', e.message) }
@@ -98,36 +96,206 @@ export default function SettingsPage() {
   const presets = { '긴급 우선': { need: .3, urgency: .35, vulnerability: .25, fairness: .05, proximity: .05 }, '균형': { need: .3, urgency: .25, vulnerability: .2, fairness: .15, proximity: .1 }, '공평 분배': { need: .25, urgency: .15, vulnerability: .15, fairness: .35, proximity: .1 } }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <section className="card space-y-4 p-4">
-        <h2 className="font-bold">점수 가중치</h2>
-        <div className="flex flex-wrap gap-2">{Object.entries(presets).map(([n, w]) => <button key={n} className="btn btn-sm" onClick={() => setS({ ...s, weights: w })}>{n}</button>)}</div>
-        {Object.keys(W_LABEL).map(k => (
-          <div key={k}>
-            <div className="flex justify-between text-sm"><label htmlFor={`w-${k}`} className="font-semibold">{W_LABEL[k]} <span className="text-xs font-normal" style={{ color: 'var(--muted)' }}>{W_HINT[k]}</span></label><b>{Math.round((s.weights[k] / total) * 100)}%</b></div>
-            <input id={`w-${k}`} type="range" min={0} max={1} step={0.01} className="w-full" value={s.weights[k]} onChange={e => setW(k, Number(e.target.value))} />
-          </div>
-        ))}
-        <p className="text-xs" style={{ color: 'var(--muted)' }}>합계는 저장할 때 100%로 자동 보정됩니다. 모든 배정에는 계산 당시의 점수 내역이 저장됩니다.</p>
+    <div className="space-y-4">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <section className="card space-y-4 p-4">
+          <h2 className="font-bold">점수 가중치</h2>
+          <div className="flex flex-wrap gap-2">{Object.entries(presets).map(([n, w]) => <button key={n} className="btn btn-sm" onClick={() => setS({ ...s, weights: w })}>{n}</button>)}</div>
+          {Object.keys(W_LABEL).map(k => (
+            <div key={k}>
+              <div className="flex justify-between text-sm"><label htmlFor={`w-${k}`} className="font-semibold">{W_LABEL[k]} <span className="text-xs font-normal" style={{ color: 'var(--muted)' }}>{W_HINT[k]}</span></label><b>{Math.round((s.weights[k] / total) * 100)}%</b></div>
+              <input id={`w-${k}`} type="range" min={0} max={1} step={0.01} className="w-full" value={s.weights[k]} onChange={e => setW(k, Number(e.target.value))} />
+            </div>
+          ))}
+          <p className="text-xs" style={{ color: 'var(--muted)' }}>합계는 저장할 때 100%로 자동 보정됩니다. 모든 배정에는 계산 당시의 점수 내역이 저장됩니다.</p>
+        </section>
 
-        <h2 className="pt-2 font-bold">배분 규칙</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="기본 쿨다운(개월)" hint="같은 유형을 다시 받기까지"><input className="input" type="number" min={0} max={36} value={s.cooldown_months} onChange={e => setS({ ...s, cooldown_months: Number(e.target.value) })} /></Field>
-          <Field label="월 최대 배부 건수" hint="확정 + 보드 초안 포함"><input className="input" type="number" min={1} max={20} value={s.max_monthly_allocations} onChange={e => setS({ ...s, max_monthly_allocations: Number(e.target.value) })} /></Field>
-          <Field label="자동 배치 최소 점수"><input className="input" type="number" min={0} max={100} value={s.min_auto_score} onChange={e => setS({ ...s, min_auto_score: Number(e.target.value) })} /></Field>
-          <Field label="유통기한 임박 기준(일)"><input className="input" type="number" min={1} max={90} value={s.expiry_soon_days} onChange={e => setS({ ...s, expiry_soon_days: Number(e.target.value) })} /></Field>
-        </div>
-        <details><summary className="cursor-pointer text-sm font-semibold">유형별 쿨다운 (비우면 기본값)</summary>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {TYPE_ORDER.map(t => <label key={t} className="text-xs"><TypeIcon type={t} size={13} /> {TYPE_META[t].short}
-              <input className="input !min-h-9" type="number" min={0} max={36} value={s.cooldown_by_type[t] ?? ''} placeholder={String(s.cooldown_months)}
-                onChange={e => { const c = { ...s.cooldown_by_type }; if (e.target.value === '') delete c[t]; else c[t] = Number(e.target.value); setS({ ...s, cooldown_by_type: c }) }} /></label>)}
+        <section className="card space-y-4 p-4">
+          <h2 className="font-bold">배분 규칙</h2>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="기본 쿨다운(개월)" hint="같은 유형을 다시 받기까지"><input className="input" type="number" min={0} max={36} value={s.cooldown_months} onChange={e => setS({ ...s, cooldown_months: Number(e.target.value) })} /></Field>
+            <Field label="월 최대 배부 건수" hint="확정 + 보드 초안 포함"><input className="input" type="number" min={1} max={20} value={s.max_monthly_allocations} onChange={e => setS({ ...s, max_monthly_allocations: Number(e.target.value) })} /></Field>
+            <Field label="자동 배치 최소 점수"><input className="input" type="number" min={0} max={100} value={s.min_auto_score} onChange={e => setS({ ...s, min_auto_score: Number(e.target.value) })} /></Field>
+            <Field label="유통기한 임박 기준(일)"><input className="input" type="number" min={1} max={90} value={s.expiry_soon_days} onChange={e => setS({ ...s, expiry_soon_days: Number(e.target.value) })} /></Field>
           </div>
-        </details>
-        <Field label="행정동 인접표" hint="한 줄에 한 쌍: 괴정1동,괴정2동 — 입력하면 근접성이 동일 1.0 / 인접 0.6 / 기타 0.3 으로 계산됩니다"><textarea className="input" rows={3} value={adj} onChange={e => setAdj(e.target.value)} /></Field>
-        <button className="btn btn-primary" onClick={save}>설정 저장</button>
-      </section>
+          <details open><summary className="cursor-pointer text-sm font-semibold">유형별 쿨다운 (비우면 기본값)</summary>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {TYPE_ORDER.map(t => <label key={t} className="text-xs"><TypeIcon type={t} size={13} /> {TYPE_META[t].short}
+                <input className="input !min-h-9" type="number" min={0} max={36} value={s.cooldown_by_type[t] ?? ''} placeholder={String(s.cooldown_months)}
+                  onChange={e => { const c = { ...s.cooldown_by_type }; if (e.target.value === '') delete c[t]; else c[t] = Number(e.target.value); setS({ ...s, cooldown_by_type: c }) }} /></label>)}
+            </div>
+          </details>
+        </section>
+      </div>
+      <button className="btn btn-primary" onClick={save}>설정 저장</button>
+    </div>
+  )
+}
 
+/* ───────────── 기준 정보: 행정동·보호구분 관리 ───────────── */
+interface Catalog {
+  districts: { name: string; persons: number; donors: number }[]
+  protection_classes: { name: string; weight: number; count: number }[]
+}
+
+/** 기준 정보 조회 + 변경 호출. 변경 후에는 코드표·보드·목록이 새 값을 쓰도록 전체를 갱신한다. */
+function useCatalog() {
+  const ui = useUi(); const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['catalog'], queryFn: () => api.get<Catalog>('/api/catalog') })
+  const apply = async (fn: () => Promise<Catalog>, ok: string): Promise<boolean> => {
+    try { qc.setQueryData(['catalog'], await fn()); qc.invalidateQueries(); ui.toast('ok', ok); return true }
+    catch (e: any) { ui.toast('error', e.message); return false }
+  }
+  return { data: q.data, apply }
+}
+
+/** 이름 + 연필 버튼. 누르면 그 자리에서 입력 칸으로 바뀌어 이름을 바꾼다(Enter 저장, Esc 취소). */
+function EditableName({ name, display, onRename }: { name: string; display?: ReactNode; onRename: (n: string) => Promise<boolean> }) {
+  const [edit, setEdit] = useState(false); const [v, setV] = useState(name)
+  useEffect(() => setV(name), [name])
+  if (!edit) return (
+    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+      {display ?? <b className="truncate">{name}</b>}
+      <button type="button" className="btn btn-sm !px-1.5" aria-label={`${name} 이름 변경`} title="이름 변경" onClick={() => setEdit(true)}><Icon as={Pencil} size={13} /></button>
+    </span>
+  )
+  const cancel = () => { setV(name); setEdit(false) }
+  return (
+    <form className="flex min-w-0 flex-1 items-center gap-1.5" onSubmit={async e => {
+      e.preventDefault()
+      const n = v.trim()
+      if (n && n !== name && !(await onRename(n))) return
+      setEdit(false)
+    }}>
+      <input autoFocus className="input !min-h-9" aria-label="새 이름" maxLength={40} value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') cancel() }} />
+      <button className="btn btn-sm btn-primary">저장</button>
+      <button type="button" className="btn btn-sm" onClick={cancel}>취소</button>
+    </form>
+  )
+}
+
+function AddRow({ label, placeholder, onAdd, children }: { label: string; placeholder: string; onAdd: (name: string) => Promise<boolean>; children?: ReactNode }) {
+  const [v, setV] = useState('')
+  return (
+    <form className="flex flex-wrap items-center gap-2" onSubmit={async e => { e.preventDefault(); if (v.trim() && await onAdd(v.trim())) setV('') }}>
+      <input className="input !min-h-10 min-w-40 flex-1" aria-label={label} placeholder={placeholder} maxLength={40} value={v} onChange={e => setV(e.target.value)} />
+      {children}
+      <button className="btn btn-primary" disabled={!v.trim()}><Icon as={Plus} size={16} />추가</button>
+    </form>
+  )
+}
+
+/** 취약도 점수(0~100). 입력을 마치면(포커스 이동·Enter) 저장한다. */
+function WeightInput({ value, onSave }: { value: number; onSave: (w: number) => void }) {
+  const pct = Math.round(value * 100)
+  const [v, setV] = useState(String(pct))
+  useEffect(() => setV(String(pct)), [pct])
+  const commit = () => {
+    const n = Math.min(100, Math.max(0, Math.round(Number(v))))
+    if (!Number.isFinite(n) || v.trim() === '') { setV(String(pct)); return }
+    setV(String(n))
+    if (n !== pct) onSave(n / 100)
+  }
+  return <input className="input !min-h-9 !w-20 text-right" type="number" min={0} max={100} step={5} aria-label="취약도 점수" value={v}
+    onChange={e => setV(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+}
+
+const rowCls = 'flex items-center gap-2 rounded-xl px-3 py-2'
+
+function DistrictSection({ cat }: { cat: ReturnType<typeof useCatalog> }) {
+  const ui = useUi(); const qc = useQueryClient()
+  const sq = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/api/settings') })
+  const [adj, setAdj] = useState('')
+  useEffect(() => { if (sq.data) setAdj(sq.data.district_adjacency.map(p => p.join(',')).join('\n')) }, [sq.data])
+  const list = cat.data?.districts ?? []
+  const enc = encodeURIComponent
+  const pairs = adj.split('\n').map(l => l.split(',').map(x => x.trim()).filter(Boolean)).filter(p => p.length === 2)
+  const unknown = [...new Set(pairs.flat())].filter(n => !list.some(d => d.name === n))
+  const saveAdj = async () => {
+    try {
+      await api.put<Settings>('/api/settings', { district_adjacency: pairs })
+      qc.invalidateQueries({ queryKey: ['settings'] }); qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['audit'] })
+      ui.toast('ok', '인접 행정동을 저장했습니다')
+    } catch (e: any) { ui.toast('error', e.message) }
+  }
+  return (
+    <section className="card space-y-3 p-4">
+      <div><h2 className="font-bold">행정동 <span className="chip">{list.length}</span></h2>
+        <p className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>대상자·기탁자 등록 화면의 선택 목록입니다. 이름을 바꾸면 해당 동의 대상자·기탁자와 인접표도 함께 바뀝니다.</p></div>
+      <ul className="max-h-80 space-y-1 overflow-auto">
+        {list.length === 0 && <li className="py-3 text-center text-sm" style={{ color: 'var(--muted)' }}>등록된 행정동이 없습니다. 아래에서 추가하세요.</li>}
+        {list.map(d => {
+          const used = d.persons + d.donors > 0
+          return (
+            <li key={d.name} className={rowCls} style={{ background: 'var(--surface-2)' }}>
+              <EditableName name={d.name} onRename={n => cat.apply(() => api.patch<Catalog>(`/api/catalog/districts/${enc(d.name)}`, { name: n }), `'${n}'(으)로 이름을 바꿨습니다`)} />
+              <span className="shrink-0 text-xs" style={{ color: 'var(--muted)' }}>대상자 {d.persons}명 · 기탁자 {d.donors}곳</span>
+              <button className="btn btn-sm" aria-label={`${d.name} 삭제`} disabled={used} title={used ? '사용 중이라 삭제할 수 없습니다' : '삭제'}
+                onClick={() => { if (confirm(`'${d.name}'을(를) 삭제할까요?`)) cat.apply(() => api.del<Catalog>(`/api/catalog/districts/${enc(d.name)}`), '삭제했습니다') }}><Icon as={Trash2} size={14} /></button>
+            </li>
+          )
+        })}
+      </ul>
+      <AddRow label="새 행정동" placeholder="예: 연산1동" onAdd={n => cat.apply(() => api.post<Catalog>('/api/catalog/districts', { name: n }), `'${n}'을(를) 추가했습니다`)} />
+
+      <div className="border-t pt-3" style={{ borderColor: 'var(--line)' }}>
+        <Field label="인접 행정동" hint="한 줄에 한 쌍: 연산1동,연산2동 — 입력하면 근접성이 동일 1.0 / 인접 0.6 / 기타 0.3 으로 계산됩니다">
+          <textarea className="input" rows={3} value={adj} onChange={e => setAdj(e.target.value)} /></Field>
+        {unknown.length > 0 && <p className="mt-1 text-xs" style={{ color: 'var(--warn)' }}>목록에 없는 행정동: {unknown.join(', ')}</p>}
+        <button className="btn mt-2" onClick={saveAdj}>인접 행정동 저장</button>
+      </div>
+    </section>
+  )
+}
+
+function ProtectionSection({ cat }: { cat: ReturnType<typeof useCatalog> }) {
+  const list = cat.data?.protection_classes ?? []
+  const enc = encodeURIComponent
+  const [w, setW] = useState(30)
+  return (
+    <section className="card space-y-3 p-4">
+      <div><h2 className="font-bold">지원 대상자 보호구분 <span className="chip">{list.length}</span></h2>
+        <p className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>대상자 등급(기초수급·차상위 등)을 추가·삭제·이름 변경합니다. <b>취약도 점수</b>(0~100)는 점수 계산의 '취약도' 요소에 쓰이며, 높을수록 우선합니다.</p></div>
+      <ul className="space-y-1">
+        {list.map(p => {
+          const used = p.count > 0
+          return (
+            <li key={p.name} className={rowCls} style={{ background: 'var(--surface-2)' }}>
+              <EditableName name={p.name} display={<ProtChip value={p.name} />} onRename={n => cat.apply(() => api.patch<Catalog>(`/api/catalog/protection/${enc(p.name)}`, { name: n }), `'${n}'(으)로 이름을 바꿨습니다`)} />
+              <span className="shrink-0 text-xs" style={{ color: 'var(--muted)' }}>{p.count}명</span>
+              <label className="flex shrink-0 items-center gap-1 text-xs">취약도 <WeightInput value={p.weight} onSave={x => cat.apply(() => api.patch<Catalog>(`/api/catalog/protection/${enc(p.name)}`, { weight: x }), '취약도 점수를 저장했습니다')} />점</label>
+              <button className="btn btn-sm" aria-label={`${p.name} 삭제`} disabled={used || list.length <= 1} title={used ? '사용 중이라 삭제할 수 없습니다' : list.length <= 1 ? '최소 1개는 있어야 합니다' : '삭제'}
+                onClick={() => { if (confirm(`'${p.name}'을(를) 삭제할까요?`)) cat.apply(() => api.del<Catalog>(`/api/catalog/protection/${enc(p.name)}`), '삭제했습니다') }}><Icon as={Trash2} size={14} /></button>
+            </li>
+          )
+        })}
+      </ul>
+      <AddRow label="새 보호구분" placeholder="예: 차차상위" onAdd={n => cat.apply(() => api.post<Catalog>('/api/catalog/protection', { name: n, weight: w / 100 }), `'${n}'을(를) 추가했습니다`)}>
+        <label className="flex items-center gap-1 text-xs">취약도 <input className="input !min-h-10 !w-20 text-right" type="number" min={0} max={100} step={5} aria-label="새 보호구분 취약도 점수" value={w} onChange={e => setW(Number(e.target.value))} />점</label>
+      </AddRow>
+    </section>
+  )
+}
+
+function DataPanel() {
+  const cat = useCatalog()
+  if (!cat.data) return <p role="status">불러오는 중…</p>
+  return (
+    <div className="grid items-start gap-4 xl:grid-cols-2">
+      <ProtectionSection cat={cat} />
+      <DistrictSection cat={cat} />
+    </div>
+  )
+}
+
+/* ───────────── 시스템: 기관 표시·화면·AI·백업·감사 로그 ───────────── */
+function SystemPanel() {
+  const ui = useUi(); const qc = useQueryClient()
+  const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<AiStatus>('/api/ai/status'), refetchInterval: 8000 })
+  const backups = useQuery({ queryKey: ['backups'], queryFn: () => api.get<{ name: string; size: number; at: string }[]>('/api/backups') })
+  const audit = useQuery({ queryKey: ['audit'], queryFn: () => api.get<{ items: any[]; total: number }>('/api/audit?size=40') })
+  return (
+    <div className="grid items-start gap-4 xl:grid-cols-2">
       <div className="space-y-4">
         <BrandingSection />
         <section className="card space-y-2 p-4">
@@ -150,6 +318,8 @@ export default function SettingsPage() {
           <p className="text-xs" style={{ color: 'var(--muted)' }}>AI가 꺼져도 매칭 보드·점수·확정은 정상 동작합니다. 모든 추론은 이 PC의 Ollama에서만 수행됩니다.</p>
           <button className="btn btn-sm" onClick={async () => { try { const r = await api.post<{ queued: number }>('/api/ai/reanalyze'); ui.toast('ok', `${r.queued}건 재분석을 예약했습니다`) } catch (e: any) { ui.toast('error', e.message) } }}>전체 재분석</button>
         </section>
+      </div>
+      <div className="space-y-4">
         <section className="card space-y-2 p-4">
           <div className="flex items-center justify-between"><h2 className="font-bold">백업</h2>
             <button className="btn btn-sm" onClick={async () => { try { const r = await api.post<{ file: string }>('/api/backup'); ui.toast('ok', `백업 생성: ${r.file}`); qc.invalidateQueries({ queryKey: ['backups'] }) } catch (e: any) { ui.toast('error', e.message) } }}>지금 백업</button></div>
@@ -161,6 +331,44 @@ export default function SettingsPage() {
           <div className="max-h-72 overflow-auto"><table className="tbl"><thead><tr><th>시각</th><th>작성자</th><th>작업</th><th>대상</th></tr></thead>
             <tbody>{audit.data?.items.map(a => <tr key={a.id}><td className="whitespace-nowrap text-xs">{a.at}</td><td className="text-xs">{a.actor}</td><td className="text-xs">{a.action}</td><td className="text-xs">{a.entity} {a.entity_id ?? ''}</td></tr>)}</tbody></table></div>
         </section>
+      </div>
+    </div>
+  )
+}
+
+/* ───────────── 설정: 좌측 하위 메뉴 + 내용 ───────────── */
+type Tab = 'rules' | 'data' | 'system'
+const MENUS: { key: Tab; label: string; desc: string; icon: LucideIcon }[] = [
+  { key: 'rules', label: '매칭 기준', desc: '점수 가중치 · 배분 규칙', icon: SlidersHorizontal },
+  { key: 'data', label: '기준 정보', desc: '행정동 · 보호구분', icon: Database },
+  { key: 'system', label: '시스템', desc: '기관 · 화면 · AI · 백업 · 로그', icon: Server },
+]
+
+export default function SettingsPage() {
+  const [tab, setTab] = useState<Tab>(() => {
+    try { const t = sessionStorage.getItem('settings-tab'); if (MENUS.some(m => m.key === t)) return t as Tab } catch { /* 저장소를 못 쓰면 기본값 */ }
+    return 'rules'
+  })
+  const pick = (t: Tab) => { setTab(t); try { sessionStorage.setItem('settings-tab', t) } catch { /* 무시 */ } }
+  return (
+    <div className="grid gap-4 lg:grid-cols-[14.5rem_minmax(0,1fr)] lg:items-start">
+      <nav aria-label="설정 메뉴" className="flex gap-2 overflow-x-auto pb-1 lg:sticky lg:top-0 lg:flex-col lg:overflow-visible lg:pb-0">
+        {MENUS.map(m => {
+          const on = tab === m.key
+          return (
+            <button key={m.key} type="button" aria-current={on ? 'page' : undefined} onClick={() => pick(m.key)}
+              className="flex min-w-44 items-start gap-2.5 rounded-xl border p-3 text-left transition-colors lg:min-w-0"
+              style={on ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : { background: 'var(--surface)', borderColor: 'var(--line)' }}>
+              <Icon as={m.icon} size={18} className="mt-0.5" />
+              <span className="min-w-0"><b className="block text-sm">{m.label}</b><span className="block text-xs" style={{ opacity: .7 }}>{m.desc}</span></span>
+            </button>
+          )
+        })}
+      </nav>
+      <div className="min-w-0">
+        {tab === 'rules' && <RulesPanel />}
+        {tab === 'data' && <DataPanel />}
+        {tab === 'system' && <SystemPanel />}
       </div>
     </div>
   )

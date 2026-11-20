@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { TYPE_META, PROTECTION_STYLE, RESOURCE_COLORS, colorVar } from '../design/tokens'
-import { Icon, TypeIcon, X, Check } from './icons'
+import { Icon, TypeIcon, X, Check, type LucideIcon } from './icons'
 import type { TypeCode } from '../types'
 
 export function TypeChip({ type, label }: { type: TypeCode; label?: string }) {
@@ -33,7 +33,7 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (key
 }
 
 export function ProtChip({ value }: { value: string }) {
-  return <span className={`chip border-transparent ${PROTECTION_STYLE[value] ?? ''}`}>{value}</span>
+  return <span className={`chip border-transparent ${PROTECTION_STYLE[value] ?? 'bg-[var(--prot-3)] text-[var(--prot-3-fg)]'}`}>{value}</span>
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | 'xl' }) {
@@ -72,6 +72,17 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="grid place-items-center rounded-xl border border-dashed p-8 text-center" style={{ borderColor: 'var(--line)', color: 'var(--muted)' }}>{children}</div>
+}
+
+export function SectionTitle({ icon, title, count, sub }: { icon: LucideIcon; title: string; count: number; sub?: string }) {
+  return (
+    <h2 className="flex min-h-7 flex-wrap items-center gap-1.5 text-base font-bold">
+      <Icon as={icon} size={17} style={{ color: 'var(--sage)' }} />
+      <span>{title}</span>
+      <span className="chip">{count}</span>
+      {sub && <span className="text-xs font-normal" style={{ color: 'var(--muted)' }}>{sub}</span>}
+    </h2>
+  )
 }
 
 export function Pager({ page, size, total, onPage }: { page: number; size: number; total: number; onPage: (p: number) => void }) {

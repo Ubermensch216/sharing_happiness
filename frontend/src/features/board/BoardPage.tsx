@@ -9,8 +9,9 @@ import { history } from '../../history'
 import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { AllocationData, Board, Candidate, PersonCardData, ResourceCardData, TypeCode } from '../../types'
-import { Empty } from '../../components/ui'
-import { Icon, TypeIcon, User, Lock, PartyPopper } from '../../components/icons'
+import { Empty, SectionTitle } from '../../components/ui'
+import { Icon, TypeIcon, User, Lock, PartyPopper, Package, Users } from '../../components/icons'
+import { useCodes } from '../../lib/useCodes'
 import { AutopilotPanel } from './AutopilotPanel'
 import { DeckCard, DeckCardView } from './DeckCard'
 import { OverrideDialog } from './OverrideDialog'
@@ -48,6 +49,7 @@ type Pending = { title: string; violations: { code: string; message: string }[];
 export default function BoardPage() {
   const ui = useUi()
   const qc = useQueryClient()
+  const codes = useCodes()
   const boardQ = useQuery({ queryKey: ['board', ui.month], queryFn: () => api.get<Board>(`/api/board?month=${ui.month}`) })
   const board = boardQ.data
   const [cands, setCands] = useState<{ dir: 'resource' | 'request'; key: number; items: Candidate[] } | null>(null)
@@ -316,8 +318,8 @@ export default function BoardPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[19rem_minmax(0,1fr)_21rem]">
         {/* 자원 덱 */}
         <section aria-label="자원 덱" className="flex min-w-0 flex-col gap-3 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto lg:pr-1">
-          <h2 className="text-sm font-bold">자원 덱 <span className="chip">{board.resources.length}</span>
-            {board.progress.completed_resources > 0 && <span className="ml-1 text-xs font-normal" style={{ color: 'var(--muted)' }}>(소진 {board.progress.completed_resources})</span>}</h2>
+          <SectionTitle icon={Package} title="자원 덱" count={board.resources.length}
+            sub={board.progress.completed_resources > 0 ? `(소진 ${board.progress.completed_resources})` : undefined} />
           {/* AI 자동 배치: 자원 덱 상단에 고정(덱이 스크롤돼도 항상 보임) */}
           <div className="deck-pinned">
             <AutopilotPanel month={ui.month} selectedResource={ui.selectedResource} onDone={async () => { await refresh(); await reloadCands() }} />
@@ -334,8 +336,11 @@ export default function BoardPage() {
           </div>
         </section>
 
-        {/* 사람 보드 */}
-        <section aria-label="사람 보드" className="min-w-0">
+        {/* 대상자 보드 */}
+        <section aria-label="대상자 보드" className="flex min-w-0 flex-col gap-3">
+          <SectionTitle icon={Users} title="대상자 보드" count={board.requests.length}
+            sub={requests.length !== board.requests.length ? `(표시 ${requests.length})` : draftsByReq.size > 0 ? `(배정 ${draftsByReq.size})` : undefined} />
+          <div className="min-w-0">
           {/* 1열: 검색 | 정렬(보호구분·정렬 기준) — 수평 배치, 가운데 옅은 구분 바 */}
           <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
             <input className="input !min-h-9 min-w-48 flex-1" placeholder="이름·동·내용 검색" aria-label="검색" value={ui.filterText} onChange={e => ui.set({ filterText: e.target.value })} />
@@ -346,9 +351,7 @@ export default function BoardPage() {
                 style={ui.filterProtection ? undefined : { color: 'var(--muted)' }}>
                 {/* 제목 항목: 세부 항목과 구분되도록 옅은 배경 + 흐린 굵은 글씨 */}
                 <option value="" style={{ background: 'var(--surface-2)', color: 'var(--muted)', fontWeight: 700 }}>보호구분</option>
-                <option style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>기초수급</option>
-                <option style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>차상위</option>
-                <option style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>일반</option>
+                {(codes?.protection_classes ?? ['기초수급', '차상위', '일반']).map(c => <option key={c} style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>{c}</option>)}
               </select>
               <select className="input !min-h-9 !w-auto" aria-label="정렬 기준" value={ui.sortBy} onChange={e => ui.set({ sortBy: e.target.value as any })}
                 style={ui.sortBy === 'auto' ? { color: 'var(--muted)' } : undefined}>
@@ -381,6 +384,7 @@ export default function BoardPage() {
                     onSticker={a => setEditing(a)} />
                 ))}
               </div>}
+          </div>
         </section>
 
         {/* 확정 트레이 */}

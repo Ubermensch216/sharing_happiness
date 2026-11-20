@@ -8,8 +8,9 @@ import type { Chip } from '../types'
 
 export {
   Sparkles, TriangleAlert, Lock, Check, X, Undo2, Redo2, Moon, Sun, CircleCheck, CircleDashed, Search, Leaf,
-  ClipboardPen, ScanSearch, ChartColumn, FolderCog, Settings, ClipboardList, Hourglass, Package, Users, Truck,
+  ClipboardPen, ScanSearch, ChartColumn, FolderCog, Settings, ClipboardList, ClipboardCheck, Hourglass, Package, Users, Truck,
   Trash2, Camera, Bot, PartyPopper, User, ArrowLeft, LayoutDashboard, Info, Columns3, CalendarClock, Minus, Plus, Download, Printer, Circle, FileText, Clock,
+  Pencil, SlidersHorizontal, Database, Server, MapPin, ShieldCheck, ChevronUp, ChevronDown,
 } from 'lucide-react'
 export type { LucideIcon }
 

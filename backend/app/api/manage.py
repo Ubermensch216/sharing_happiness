@@ -8,10 +8,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..codes import PROTECTION_CLASSES, RESOURCE_COLORS, TYPES, is_valid_category, normalize_type, valid_color
+from ..codes import RESOURCE_COLORS, TYPES, is_valid_category, normalize_type, valid_color
 from ..db.models import Allocation, Donor, Person, Request, Resource
 from ..io.excel_import import district_from_addr
-from ..services import audit
+from ..services import audit, catalog
 from . import serializers as ser
 from .board import masked
 from .deps import actor, get_db
@@ -57,8 +57,9 @@ def persons(q: str = "", protection: str = "", district: str = "", page: int = 1
 
 @router.post("/persons", status_code=201)
 def person_create(body: PersonIn, request: HttpRequest, db: Session = Depends(get_db)):
-    if body.protection_class not in PROTECTION_CLASSES:
-        raise HTTPException(422, f"보호구분은 {PROTECTION_CLASSES} 중 하나")
+    names = catalog.protection_names(db)
+    if body.protection_class not in names:
+        raise HTTPException(422, f"보호구분은 {names} 중 하나")
     p = Person(**body.model_dump())
     db.add(p)
     db.flush()
@@ -75,7 +76,7 @@ def person_update(pid: int, body: dict, request: HttpRequest, db: Session = Depe
     before = {}
     for k in ("name", "protection_class", "district", "birth_year", "household_note", "phone"):
         if k in body:
-            if k == "protection_class" and body[k] not in PROTECTION_CLASSES:
+            if k == "protection_class" and body[k] not in catalog.protection_names(db):
                 raise HTTPException(422, "보호구분 값 오류")
             before[k] = getattr(p, k)
             setattr(p, k, body[k])

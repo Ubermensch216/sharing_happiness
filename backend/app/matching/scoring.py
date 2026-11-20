@@ -51,7 +51,8 @@ def request_factors(ctx: MatchContext, req: Request) -> ReqFactors:
     wait = max(0, wait)
     u = (((req.ai_urgency or 3) - 1) / 4.0) * 0.6 + min(wait / 60.0, 1.0) * 0.4
     tags = req.ai_tags or []
-    vul = min(1.0, PROTECTION_WEIGHT.get(person.protection_class, 0.3) + min(0.2, 0.1 * len(tags)))
+    pw = {p["name"]: p["weight"] for p in ctx.settings.get("protection_classes") or []} or PROTECTION_WEIGHT
+    vul = min(1.0, pw.get(person.protection_class, 0.3) + min(0.2, 0.1 * len(tags)))
     # 공평성: 평균 대비 수혜가 적을수록 1에 가깝다
     amt, cnt = ctx.amount_12m.get(person.id, 0.0), ctx.count_12m.get(person.id, 0)
     fa = 1.0 - min(1.0, amt / (2 * ctx.mean_amount)) if ctx.mean_amount > 0 else 1.0

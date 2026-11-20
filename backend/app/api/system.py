@@ -16,7 +16,7 @@ from ..codes import TYPES, code_table
 from ..db.models import Allocation, AuditLog, ProposalBatch, Request, Resource
 from ..matching.context import MatchContext
 from ..matching import eligibility as el
-from ..services import audit, autopilot, backup
+from ..services import audit, autopilot, backup, catalog
 from ..services.settings import get_settings, update_settings
 from . import serializers as ser
 from .board import masked
@@ -32,8 +32,12 @@ def health():
 
 
 @router.get("/codes")
-def codes():
-    return code_table()
+def codes(db: Session = Depends(get_db)):
+    """코드표. 보호구분·행정동은 화면에서 관리하는 값이라 DB(설정)에서 가져온다."""
+    t = code_table()
+    t["protection_classes"] = catalog.protection_names(db)
+    t["districts"] = catalog.district_names(db)
+    return t
 
 
 # ---------------- 설정 ----------------

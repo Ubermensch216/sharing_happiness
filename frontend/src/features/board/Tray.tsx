@@ -5,7 +5,8 @@ import { VIOLATION_LABEL } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { AllocationData } from '../../types'
 import { Explain } from './Explain'
-import { Icon, TypeIcon, ChipView, Sparkles, TriangleAlert, ArrowLeft, Check, Minus, Plus, Undo2, Redo2, Trash2 } from '../../components/icons'
+import { SectionTitle } from '../../components/ui'
+import { Icon, TypeIcon, ChipView, Sparkles, TriangleAlert, ArrowLeft, Check, Minus, Plus, Undo2, Redo2, Trash2, ClipboardCheck } from '../../components/icons'
 
 function Row({ a, accepted, onAccept, onDelete, onQty }: {
   a: AllocationData; accepted: boolean; onAccept: () => void; onDelete: () => void; onQty: (q: number) => void
@@ -67,9 +68,11 @@ export function Tray({ drafts, confirmed, accepted, canUndo, canRedo, lastLabel,
   const commitCount = drafts.length - pendingAi.length
   return (
     <aside className="flex min-w-0 flex-col gap-3" aria-label="확정 트레이">
+      <SectionTitle icon={ClipboardCheck} title="확정 트레이" count={drafts.length}
+        sub={confirmed.length > 0 ? `(확정 ${confirmed.length})` : undefined} />
       <section className="card p-3">
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-sm font-bold">확정 트레이 <span className="chip">{drafts.length}</span></h3>
+          <h3 className="text-sm font-bold">확정 대기 <span className="chip">{drafts.length}</span></h3>
           <div className="flex gap-1">
             <button className="btn btn-sm" disabled={!canUndo || busy} onClick={onUndo} title={lastLabel ? `되돌리기: ${lastLabel} (Ctrl+Z)` : '되돌리기 (Ctrl+Z)'} aria-label="되돌리기"><Icon as={Undo2} size={16} /></button>
             <button className="btn btn-sm" disabled={!canRedo || busy} onClick={onRedo} title="다시하기 (Ctrl+Shift+Z)" aria-label="다시하기"><Icon as={Redo2} size={16} /></button>

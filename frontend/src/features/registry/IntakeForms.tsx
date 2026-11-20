@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { DistrictSelect } from '../../lib/useCodes'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs } from '../../api'
 import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
@@ -74,7 +75,7 @@ export function RequestForm({ initial, onSaved }: { initial?: PersonRef; onSaved
         {personId && <p className="text-sm" style={{ color: 'var(--sage)' }}><Icon as={Check} size={15} /> 기존 대상자 #{personId} 로 등록합니다 <button className="underline" onClick={() => setPersonId(null)}>새 사람으로</button></p>}
         <div className="grid grid-cols-2 gap-2">
           <Field label="보호구분"><select className="input" disabled={!!personId} value={prot} onChange={e => setProt(e.target.value)}>{(codes?.protection_classes ?? ['기초수급', '차상위', '일반']).map(p => <option key={p}>{p}</option>)}</select></Field>
-          <Field label="행정동"><input className="input" disabled={!!personId} value={district} onChange={e => setDistrict(e.target.value)} /></Field>
+          <Field label="행정동"><DistrictSelect disabled={!!personId} value={district} districts={codes?.districts ?? []} onChange={setDistrict} /></Field>
         </div>
         <h3 className="pt-2 font-bold">② 어떤 도움이 필요한가요?</h3>
         <Field label="등록 유형"><select className="input" value={type} onChange={e => setType(e.target.value as TypeCode)}>{TYPE_ORDER.map(t => <option key={t} value={t}>{TYPE_META[t].name}</option>)}</select></Field>

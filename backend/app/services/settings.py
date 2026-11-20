@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..codes import TYPES
 from ..db.models import Setting
+from . import catalog
 
 DEFAULT_WEIGHTS = {"need": 0.30, "urgency": 0.25, "vulnerability": 0.20, "fairness": 0.15, "proximity": 0.10}
 
@@ -37,6 +38,7 @@ def get_settings(s: Session) -> dict[str, Any]:
         if row.key in DEFAULTS:
             out[row.key] = row.value
     out["weights"] = _normalize_weights(out["weights"])
+    out["protection_classes"] = catalog.protection_raw(s)   # 읽기 전용: 취약도 점수 계산용(편집은 /api/catalog)
     return out
 
 

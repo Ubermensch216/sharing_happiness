@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useCodes, DistrictSelect } from '../../lib/useCodes'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs, won } from '../../api'
 import { useUi, type RegistryTab } from '../../store'
@@ -26,7 +27,7 @@ function Table({ head, children, empty }: { head: string[]; children: ReactNode;
 }
 
 function PersonEditor({ p, onClose, onSaved }: { p: Partial<PersonRow>; onClose: () => void; onSaved: () => void }) {
-  const ui = useUi()
+  const ui = useUi(); const codes = useCodes()
   const [f, setF] = useState({ name: p.name ?? '', protection_class: p.protection_class ?? '일반', district: p.district ?? '', household_note: p.household_note ?? '', phone: p.phone ?? '' })
   const save = async () => {
     try { p.id ? await api.patch(`/api/persons/${p.id}`, f) : await api.post('/api/persons', f); ui.toast('ok', '저장했습니다'); onSaved(); onClose() }
@@ -37,8 +38,8 @@ function PersonEditor({ p, onClose, onSaved }: { p: Partial<PersonRow>; onClose:
       <div className="space-y-3">
         <Field label="이름"><input className="input" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="보호구분"><select className="input" value={f.protection_class} onChange={e => setF({ ...f, protection_class: e.target.value })}><option>기초수급</option><option>차상위</option><option>일반</option></select></Field>
-          <Field label="행정동"><input className="input" value={f.district} onChange={e => setF({ ...f, district: e.target.value })} /></Field>
+          <Field label="보호구분"><select className="input" value={f.protection_class} onChange={e => setF({ ...f, protection_class: e.target.value })}>{(codes?.protection_classes ?? ['기초수급', '차상위', '일반']).map(c => <option key={c}>{c}</option>)}</select></Field>
+          <Field label="행정동"><DistrictSelect value={f.district} districts={codes?.districts ?? []} onChange={v => setF({ ...f, district: v })} /></Field>
         </div>
         <Field label="연락처"><input className="input" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></Field>
         <Field label="가구 메모"><textarea className="input" rows={2} value={f.household_note} onChange={e => setF({ ...f, household_note: e.target.value })} /></Field>

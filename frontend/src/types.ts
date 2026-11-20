@@ -44,6 +44,7 @@ export interface CodeTable {
   types: { code: TypeCode; name: string; icon: string }[]
   categories: Record<string, { code: string; label: string }[]>
   protection_classes: string[]
+  districts: string[]
   vulnerability_tags: string[]
 }
 
