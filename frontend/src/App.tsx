@@ -6,7 +6,7 @@ import { useServerEvents } from './lib/sse'
 import { Toasts } from './components/Toasts'
 import { CommandPalette } from './components/CommandPalette'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { Icon, Leaf, Search, Columns3, ClipboardList, ScanSearch, ChartColumn, Settings, type LucideIcon } from './components/icons'
+import { Icon, Leaf, Search, Bot, Columns3, ClipboardList, ScanSearch, ChartColumn, Settings, type LucideIcon } from './components/icons'
 import type { AiStatus, Board } from './types'
 
 const BoardPage = lazy(() => import('./features/board/BoardPage'))
@@ -15,19 +15,20 @@ const ReviewPage = lazy(() => import('./features/review/ReviewPage'))
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'))
 
+// 주 메뉴(동일 폭 4칸). 설정은 우측 상단 아이콘 버튼으로 따로 둔다.
 const NAV: [Page, string, LucideIcon][] = [
-  ['board', '매칭 보드', Columns3], ['registry', '등록/관리', ClipboardList], ['review', 'AI 검토함', ScanSearch],
-  ['dashboard', '현황', ChartColumn], ['settings', '설정', Settings],
+  ['dashboard', '현황', ChartColumn], ['board', '매칭 보드', Columns3], ['registry', '등록/관리', ClipboardList], ['review', 'AI 검토함', ScanSearch],
 ]
 
-function Ring({ percent }: { percent: number }) {
+/** 이번 달 매칭률 원형 그래프. 글자·트랙은 currentColor 를 따라 선택된(반전된) 메뉴 버튼 위에서도 보인다. */
+function Ring({ percent, size = 30, onDark = false }: { percent: number; size?: number; onDark?: boolean }) {
   const r = 15, c = 2 * Math.PI * r
   return (
-    <svg width="40" height="40" viewBox="0 0 40 40" role="img" aria-label={`이번 달 진행률 ${Math.round(percent)}퍼센트`}>
-      <circle cx="20" cy="20" r={r} fill="none" stroke="var(--line)" strokeWidth="5" />
-      <circle cx="20" cy="20" r={r} fill="none" stroke="var(--sage)" strokeWidth="5" strokeLinecap="round" strokeDasharray={c}
+    <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label={`이번 달 매칭률 ${Math.round(percent)}퍼센트`} className="shrink-0">
+      <circle cx="20" cy="20" r={r} fill="none" stroke="currentColor" strokeOpacity=".22" strokeWidth="5" />
+      <circle cx="20" cy="20" r={r} fill="none" stroke={onDark ? 'currentColor' : 'var(--sage)'} strokeWidth="5" strokeLinecap="round" strokeDasharray={c}
         strokeDashoffset={c * (1 - Math.min(100, percent) / 100)} transform="rotate(-90 20 20)" style={{ transition: 'stroke-dashoffset .6s' }} />
-      <text x="20" y="24" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--text)">{Math.round(percent)}</text>
+      <text x="20" y="25" textAnchor="middle" fontSize="14" fontWeight="700" fill="currentColor">{Math.round(percent)}</text>
     </svg>
   )
 }
@@ -64,8 +65,8 @@ export default function App() {
 
   const q = queue.data as { waiting: number; running: string | null } | null | undefined
   const busyAi = !!q && (q.waiting > 0 || !!q.running)
-  const aiPill = !ai.data ? '…' : !ai.data.enabled ? 'AI 꺼짐' : ai.data.available ? (busyAi ? `AI 분석 중 ${q!.waiting + 1}` : 'AI 준비됨') : 'AI 쉬는 중'
-  const aiColor = ai.data?.available ? 'var(--sage)' : 'var(--muted)'
+  const aiPill = !ai.data ? 'AI 상태 확인 중' : !ai.data.enabled ? 'AI 꺼짐' : ai.data.available ? (busyAi ? `AI 분석 중 ${q!.waiting + 1}` : 'AI 준비됨') : 'AI 쉬는 중'
+  const aiOn = !!ai.data?.enabled && !!ai.data.available   // 불이 켜지는 조건: 사용 설정 + 지금 쓸 수 있음
 
   return (
     <div className="min-h-screen">
@@ -76,21 +77,29 @@ export default function App() {
               <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: 'var(--sage)', color: '#fff' }}><Icon as={Leaf} size={22} /></span>
               행복나눔
             </h1>
+            <span className={`ai-light ${aiOn ? 'on' : ''} ${aiOn && busyAi ? 'busy' : ''}`} role="img" aria-label={aiPill}
+              title={`${aiPill} — 모든 추론은 이 PC의 Ollama에서만 수행됩니다`}><Icon as={Bot} size={20} /></span>
             <input type="month" className="month-picker" aria-label="배분 월 선택" title="클릭해서 다른 달을 선택" value={ui.month}
               onClick={e => { try { e.currentTarget.showPicker?.() } catch { /* 사용자 동작이 아니면 무시 */ } }}
               onChange={e => e.target.value && ui.set({ month: e.target.value })} />
           </div>
-          <nav className="flex flex-wrap gap-1" aria-label="주 메뉴">
-            {NAV.map(([k, l, I]) => (
-              <button key={k} aria-current={ui.page === k ? 'page' : undefined} onClick={() => ui.set({ page: k })} className="btn btn-sm" style={ui.page === k ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}>
-                <Icon as={I} size={16} />{l}{k === 'review' && !!review.data?.count && <span className="chip ml-1" style={{ background: 'var(--accent)', color: 'var(--accent-fg)', borderColor: 'transparent' }}>{review.data.count}</span>}
-              </button>
-            ))}
+          <nav className="main-nav" aria-label="주 메뉴">
+            {NAV.map(([k, l, I]) => {
+              const active = ui.page === k
+              return (
+                <button key={k} aria-current={active ? 'page' : undefined} onClick={() => ui.set({ page: k })} className="btn btn-sm"
+                  style={active ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}>
+                  <Icon as={I} size={16} />{l}
+                  {k === 'dashboard' && <Ring percent={pct} onDark={active} />}
+                  {k === 'review' && !!review.data?.count && <span className="chip ml-1" style={{ background: 'var(--accent)', color: 'var(--accent-fg)', borderColor: 'transparent' }}>{review.data.count}</span>}
+                </button>
+              )
+            })}
           </nav>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex items-center gap-2">
             <button className="btn btn-sm" onClick={() => ui.set({ paletteOpen: true })} aria-label="명령창 열기 (Ctrl+K)"><Icon as={Search} size={16} /><span className="hidden sm:inline">무엇을 도와드릴까요?</span> <kbd className="chip">Ctrl+K</kbd></button>
-            <span className="chip" style={{ color: aiColor }} title="모든 추론은 이 PC의 Ollama에서만 수행됩니다"><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: 'currentColor' }} />{aiPill}</span>
-            <Ring percent={pct} />
+            <button className="btn btn-sm !w-9 !p-0" aria-label="설정" title="설정" aria-current={ui.page === 'settings' ? 'page' : undefined} onClick={() => ui.set({ page: 'settings' })}
+              style={ui.page === 'settings' ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}><Icon as={Settings} size={18} /></button>
           </div>
         </div>
       </header>
