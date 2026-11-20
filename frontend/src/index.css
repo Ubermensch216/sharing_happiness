@@ -50,6 +50,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn-sm { min-height: 36px; padding: 0 .7rem; font-size: .875rem; }
 .input { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 .75rem; background: var(--surface); width: 100%; }
 textarea.input { padding: .6rem .75rem; }
+/* 목록 툴바: 검색 · 상태 선택 · 버튼을 한 행에 둔다. .input 의 width:100% 가 유틸리티 클래스보다 우선하므로 여기서 덮어쓴다.
+   검색칸이 남는 폭을 쓰고, 버튼 묶음은 오른쪽 끝에 붙는다. 아주 좁은 화면에서만 줄바꿈한다. */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.toolbar .input { min-height: 36px; width: auto; }
+.toolbar .toolbar-search { flex: 1 1 14rem; max-width: 24rem; min-width: 0; }
+.toolbar select.input { flex: none; width: 9rem; }
+.toolbar-actions { display: flex; flex: none; align-items: center; gap: .5rem; margin-left: auto; }
 /* 헤더 월 선택: 제목(1.6875rem)의 80% 크기, 세이지 색 글씨만. 테두리·배경·달력 아이콘 없음(클릭 시 달력이 열리고, 호버 시 밑줄로 표시) */
 .month-picker { font-size: 1.35rem; font-weight: 800; letter-spacing: -.01em; line-height: 1.25; width: auto; cursor: pointer;
   padding: 0; border: 0; background: transparent; color: var(--sage); text-decoration-thickness: 2px; text-underline-offset: 4px; }

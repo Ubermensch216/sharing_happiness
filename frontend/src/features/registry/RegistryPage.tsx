@@ -141,21 +141,21 @@ export default function RegistryPage() {
 
       {tab === 'import' ? <ExcelImport /> : (
         <>
-          {/* 2단: 현재 탭의 검색·필터 + 이 탭에서 가장 자주 하는 일(등록)과 내보내기 */}
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <input className="input !min-h-9 w-56" type="search" placeholder={SEARCH_HINT[tab]} aria-label="검색" value={q} onChange={e => { setQ(e.target.value); setPage(1) }} />
+          {/* 2단: 현재 탭의 검색·상태 선택·버튼을 모든 탭에서 같은 한 행으로. 주요 CTA(btn-primary)만 강조 색을 쓰고 나머지는 보조 버튼 */}
+          <div className="toolbar mb-3">
+            <input className="input toolbar-search" type="search" placeholder={SEARCH_HINT[tab]} aria-label="검색" value={q} onChange={e => { setQ(e.target.value); setPage(1) }} />
             {(tab === 'requests' || tab === 'allocations') && (
-              <select className="input !min-h-9 w-32" aria-label="상태" value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
+              <select className="input" aria-label="상태" value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
                 <option value="">전체 상태</option>
                 {(tab === 'requests' ? REQUEST_STATUS : ALLOCATION_STATUS).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
               </select>
             )}
-            <div className="ml-auto flex flex-wrap gap-2">
+            <div className="toolbar-actions">
               {tab === 'requests' && <button className="btn btn-sm btn-primary" onClick={() => setDialog({ kind: 'request' })}><Icon as={Plus} size={15} />요청 등록</button>}
               {tab === 'resources' && <button className="btn btn-sm btn-primary" onClick={() => setDialog({ kind: 'resource' })}><Icon as={Plus} size={15} />자원 등록</button>}
               {tab === 'persons' && <button className="btn btn-sm btn-primary" onClick={() => setEditPerson({})}><Icon as={Plus} size={15} />대상자 추가</button>}
               {tab === 'allocations' && <>
-                <a className="btn btn-sm" href={`/api/io/export?kind=distribution&month=${ui.month}`}><Icon as={Printer} size={15} />배부 명단(서명용)</a>
+                <a className="btn btn-sm btn-primary" href={`/api/io/export?kind=distribution&month=${ui.month}`}><Icon as={Printer} size={15} />배부 명단(서명용)</a>
                 <a className="btn btn-sm" href="/api/io/export?kind=allocations">배부 엑셀</a></>}
               {tab === 'persons' && <a className="btn btn-sm" href="/api/io/export?kind=beneficiaries">대상자 엑셀</a>}
               {tab === 'resources' && <a className="btn btn-sm" href="/api/io/export?kind=resources">자원 엑셀</a>}
@@ -168,7 +168,7 @@ export default function RegistryPage() {
               {(items as PersonRow[]).map(p => (
                 <tr key={p.id}><td>{p.name}{p.history_only && <span className="chip ml-1" title="배부 이력에서만 발견된 사람">이력</span>}</td><td><ProtChip value={p.protection_class} /></td><td>{p.district}</td><td>{p.phone}</td><td className="max-w-48 truncate">{p.household_note}</td>
                   <td className="whitespace-nowrap">
-                    <button className="btn btn-sm btn-primary" title={`${p.name}님의 도움 요청을 바로 등록`} onClick={() => setDialog({ kind: 'request', person: p })}>＋ 요청</button>{' '}
+                    <button className="btn btn-sm btn-primary" title={`${p.name}님의 도움 요청을 바로 등록`} onClick={() => setDialog({ kind: 'request', person: p })}><Icon as={Plus} size={14} />요청</button>{' '}
                     <button className="btn btn-sm" onClick={() => setEditPerson(p)}>수정</button>{' '}
                     <button className="btn btn-sm" onClick={() => confirm(`${p.name} 대상자를 삭제할까요?`) && act(() => api.del(`/api/persons/${p.id}`), '삭제했습니다')}>삭제</button></td></tr>
               ))}
@@ -205,9 +205,9 @@ export default function RegistryPage() {
             </Table>
           )}
           {list.isSuccess && items.length === 0 && (
-            tab === 'persons' ? emptyBox('대상자', { label: '＋ 대상자 추가', onClick: () => setEditPerson({}) })
-              : tab === 'requests' ? emptyBox('요청', { label: '＋ 요청 등록', onClick: () => setDialog({ kind: 'request' }) })
-              : tab === 'resources' ? emptyBox('자원', { label: '＋ 자원 등록', onClick: () => setDialog({ kind: 'resource' }) })
+            tab === 'persons' ? emptyBox('대상자', { label: '대상자 추가', onClick: () => setEditPerson({}) })
+              : tab === 'requests' ? emptyBox('요청', { label: '요청 등록', onClick: () => setDialog({ kind: 'request' }) })
+              : tab === 'resources' ? emptyBox('자원', { label: '자원 등록', onClick: () => setDialog({ kind: 'resource' }) })
               : emptyBox('배부 내역')
           )}
           <Pager page={page} size={size} total={list.data?.total ?? 0} onPage={setPage} />
