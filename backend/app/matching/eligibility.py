@@ -3,6 +3,7 @@ overridable=True 인 위반은 현장 판단으로 사유 입력 후 예외 배�
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import date
 
 from ..db.models import Request, Resource
 from ..services.settings import cooldown_for
@@ -36,6 +37,23 @@ def request_categories(req: Request) -> set[str]:
     return cats
 
 
+def active_cooldown(ctx: MatchContext, person_id: int, type_code: str) -> tuple[date, date, int] | None:
+    """대상자가 해당 유형 쿨다운 기간 내이면 (최근 수혜일, 다음 가능일, 남은 개월) 반환."""
+    months = cooldown_for(ctx.settings, type_code)
+    if months <= 0:
+        return None
+    latest: date | None = None
+    for typ, d, _amt in ctx.done_hist.get(person_id, ()):
+        if typ == type_code and d is not None and months_between(d, ctx.today) < months:
+            if latest is None or d > latest:
+                latest = d
+    if latest is None:
+        return None
+    avail = add_months(latest, months)
+    left = max(1, months - months_between(latest, ctx.today))
+    return latest, avail, left
+
+
 def check(ctx: MatchContext, req: Request, res: Resource) -> list[Violation]:
     v: list[Violation] = []
     st = ctx.settings
@@ -50,17 +68,10 @@ def check(ctx: MatchContext, req: Request, res: Resource) -> list[Violation]:
         v.append(Violation("TYPE_MISMATCH", "요청 유형과 자원 유형이 다릅니다"))
 
     # 쿨다운 (person_id 기준, 유형별 기간)
-    months = cooldown_for(st, res.type)
-    if months > 0:
-        latest = None
-        for typ, d, _amt in ctx.done_hist.get(pid, ()):
-            if typ == res.type and d is not None and months_between(d, ctx.today) < months:
-                if latest is None or d > latest:
-                    latest = d
-        if latest is not None:
-            avail = add_months(latest, months)
-            left = max(1, months - months_between(latest, ctx.today))
-            v.append(Violation("COOLDOWN", f"{latest:%m/%d} 동일유형 수혜 · 쿨다운 {left}개월 남음 ({avail:%Y-%m-%d}부터)"))
+    cd = active_cooldown(ctx, pid, res.type)
+    if cd is not None:
+        latest, avail, left = cd
+        v.append(Violation("COOLDOWN", f"{latest:%m/%d} 동일유형 수혜 · 쿨다운 {left}개월 남음 ({avail:%Y-%m-%d}부터)"))
     if ctx.draft_by_person_type.get((pid, res.type)):
         v.append(Violation("DUPLICATE_TYPE_DRAFT", "같은 유형 초안이 이미 있습니다"))
 

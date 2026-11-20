@@ -3,12 +3,8 @@ import { api, qs, won } from '../../api'
 import { useUi } from '../../store'
 import { resourceCode } from '../../design/tokens'
 import type { PersonCardData, ResourceCardData, TypeCode } from '../../types'
-import { ProtChip } from '../../components/ui'
+import { ProtChip, SectionTitle } from '../../components/ui'
 import { Icon, TypeIcon, ClipboardList, Hourglass, CalendarClock, TriangleAlert } from '../../components/icons'
-
-/** 섹션 제목: 선형 아이콘 + 글자 */
-const Heading = ({ icon, children, tag: Tag = 'h3' }: { icon: Parameters<typeof Icon>[0]['as']; children: React.ReactNode; tag?: 'h2' | 'h3' }) =>
-  <Tag className="mb-3 flex items-center gap-2 font-bold"><Icon as={icon} size={18} style={{ color: 'var(--sage)' }} />{children}</Tag>
 
 interface Dash {
   month: string; counts: { open_requests: number; resources_with_stock: number; confirmed_this_month: number; amount_this_month: number; review: number }
@@ -45,7 +41,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-4">
       <section className="card p-4" aria-label="이번 달 브리핑">
-        <Heading tag="h2" icon={ClipboardList}>{d.month} 브리핑</Heading>
+        <SectionTitle icon={ClipboardList} title={`${d.month} 브리핑`} className="mb-3" />
         <ul className="space-y-1 text-sm">{d.briefing.lines.map((l, i) => <li key={i} className="flex gap-2"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'var(--sage)' }} />{l}</li>)}</ul>
       </section>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -93,7 +89,7 @@ export default function DashboardPage() {
           )}
         </section>
         <section className="card p-4">
-          <Heading icon={Hourglass}>60일 이상 장기 대기 <span className="chip">{d.long_waiters.length}</span></Heading>
+          <SectionTitle tag="h3" icon={Hourglass} title="60일 이상 장기 대기" count={d.long_waiters.length} className="mb-3" />
           {d.long_waiters.length === 0 ? <p className="text-sm" style={{ color: 'var(--muted)' }}>없습니다.</p> : (
             <ul className="space-y-1.5 text-sm">{d.long_waiters.map(p => (
               <li key={p.id}>
@@ -107,7 +103,7 @@ export default function DashboardPage() {
           )}
         </section>
         <section className="card p-4">
-          <Heading icon={CalendarClock}>유통기한 임박·재고 부족 자원</Heading>
+          <SectionTitle tag="h3" icon={CalendarClock} title="유통기한 임박·재고 부족 자원" className="mb-3" />
           {d.expired_count > 0 && (
             <p className="mb-2 text-sm font-semibold" style={{ color: 'var(--danger)' }}>
               <button type="button" className="cursor-pointer underline" onClick={() => ui.set({ page: 'registry', registryTab: 'resources', registryFilter: { onlyFree: true } })}>

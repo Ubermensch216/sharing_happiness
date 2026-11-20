@@ -17,6 +17,7 @@ class Person(Base):
     __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(60), index=True)
+    gender: Mapped[str] = mapped_column(String(10), default="", server_default="")
     protection_class: Mapped[str] = mapped_column(String(20), default="일반")
     district: Mapped[str] = mapped_column(String(40), default="")
     birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)

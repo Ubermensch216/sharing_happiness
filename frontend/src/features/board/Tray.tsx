@@ -4,9 +4,9 @@ import { won } from '../../api'
 import { VIOLATION_LABEL } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { AllocationData } from '../../types'
-import { Explain } from './Explain'
-import { SectionTitle } from '../../components/ui'
-import { Icon, TypeIcon, ChipView, Sparkles, TriangleAlert, ArrowLeft, Check, Minus, Plus, Undo2, Redo2, Trash2, ClipboardCheck } from '../../components/icons'
+import { Explain } from '../../components/Explain'
+import { QtyStepper, SectionTitle } from '../../components/ui'
+import { Icon, TypeIcon, ChipView, Sparkles, TriangleAlert, ArrowLeft, Check, Undo2, Redo2, Trash2, ClipboardCheck } from '../../components/icons'
 
 function Row({ a, accepted, onAccept, onDelete, onQty }: {
   a: AllocationData; accepted: boolean; onAccept: () => void; onDelete: () => void; onQty: (q: number) => void
@@ -15,7 +15,7 @@ function Row({ a, accepted, onAccept, onDelete, onQty }: {
   const ai = a.source === 'ai'
   return (
     <li className={`appear rounded-xl p-2.5 text-sm ${ai && !accepted ? 'proposal' : ''}`}
-      style={{ border: `${ai && !accepted ? '2px dashed' : '1px solid'} var(--t-${a.type})`, background: `var(--t-${a.type}-bg)` }}>
+      style={{ border: `${ai && !accepted ? '2px dashed' : '1px solid'} var(--t-fg)`, background: 'var(--t-bg)' }}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-1.5 font-bold">
@@ -32,11 +32,7 @@ function Row({ a, accepted, onAccept, onDelete, onQty }: {
             <p className="mt-1 text-xs font-semibold" style={{ color: 'var(--warn)' }}><Icon as={TriangleAlert} size={13} /> 규칙 예외({a.violations.map(v => VIOLATION_LABEL[v] ?? v).join(', ')}): {a.rule_override_note}</p>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <button className="btn btn-sm" aria-label="수량 줄이기" disabled={a.qty <= 1} onClick={() => onQty(a.qty - 1)}><Icon as={Minus} size={14} /></button>
-          <span className="w-5 text-center font-bold" aria-label={`수량 ${a.qty}`}>{a.qty}</span>
-          <button className="btn btn-sm" aria-label="수량 늘리기" onClick={() => onQty(a.qty + 1)}><Icon as={Plus} size={14} /></button>
-        </div>
+        <QtyStepper value={a.qty} onChange={onQty} />
       </div>
       <div className="mt-1.5 flex items-center justify-between gap-1">
         <button className="text-xs underline" onClick={() => setOpen(o => !o)} aria-expanded={open}>왜 추천했나요?</button>

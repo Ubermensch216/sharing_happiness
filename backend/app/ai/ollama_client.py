@@ -1,4 +1,4 @@
-"""Ollama 클라이언트: 헬스체크, JSON Schema 구조화 출력, 도구 호출, 임베딩. 모든 호출은 로컬(127.0.0.1)."""
+"""Ollama 클라이언트: 헬스체크, JSON Schema 구조화 출력, 임베딩. 모든 호출은 로컬(127.0.0.1)."""
 from __future__ import annotations
 
 import base64
@@ -28,7 +28,7 @@ class OllamaClient:
 
     async def _post(self, path: str, payload: dict, timeout: float, retries: int = 1) -> dict:
         last: Exception | None = None
-        for attempt in range(retries + 1):
+        for _ in range(retries + 1):
             try:
                 async with httpx.AsyncClient(timeout=timeout) as c:
                     r = await c.post(self.base_url + path, json=payload)
@@ -37,9 +37,7 @@ class OllamaClient:
                 if r.status_code >= 400:
                     raise OllamaError(f"Ollama {r.status_code}: {r.text[:200]}")
                 return r.json()
-            except (httpx.ConnectError, httpx.ReadTimeout, httpx.ConnectTimeout, httpx.RemoteProtocolError, httpx.PoolTimeout) as e:
-                last = e
-            except OllamaUnavailable as e:
+            except (httpx.ConnectError, httpx.ReadTimeout, httpx.ConnectTimeout, httpx.RemoteProtocolError, httpx.PoolTimeout, OllamaUnavailable) as e:
                 last = e
         raise OllamaUnavailable(f"Ollama 호출 실패: {last!r}")
 
@@ -65,10 +63,10 @@ class OllamaClient:
     @staticmethod
     def _has(names: list[str], model: str) -> bool:
         base = model.split(":")[0]
-        return any(n == model or n.split(":")[0] == base and ":" not in model for n in names)
+        return any(n == model or (n.split(":")[0] == base and ":" not in model) for n in names)
 
     # ---------- 채팅 ----------
-    async def chat(self, messages: list[dict], schema: dict | None = None, tools: list[dict] | None = None,
+    async def chat(self, messages: list[dict], schema: dict | None = None,
                    timeout: float | None = None, temperature: float = 0.0, think: bool = False) -> dict:
         payload: dict[str, Any] = {
             "model": self.llm_model, "messages": messages, "stream": False, "think": think,
@@ -76,8 +74,6 @@ class OllamaClient:
         }
         if schema is not None:
             payload["format"] = schema
-        if tools:
-            payload["tools"] = tools
         data = await self._post("/api/chat", payload, timeout or config.LLM_TIMEOUT)
         return data.get("message", {})
 
@@ -95,10 +91,6 @@ class OllamaClient:
     async def chat_text(self, messages: list[dict], timeout: float | None = None) -> str:
         msg = await self.chat(messages, timeout=timeout)
         return (msg.get("content") or "").strip()
-
-    async def chat_tools(self, messages: list[dict], tools: list[dict], timeout: float | None = None) -> list[dict]:
-        msg = await self.chat(messages, tools=tools, timeout=timeout)
-        return [tc.get("function", {}) for tc in msg.get("tool_calls", []) or []]
 
     # ---------- 임베딩 ----------
     async def embed(self, texts: list[str]) -> list[list[float]]:
@@ -122,7 +114,5 @@ def get_client() -> OllamaClient:
     return _client
 
 
-def set_client(c: OllamaClient | None) -> None:
-    """테스트에서 모의 클라이언트를 주입."""
-    global _client
-    _client = c
+def active_client() -> OllamaClient | None:
+    return get_client() if config.AI_ENABLED else None

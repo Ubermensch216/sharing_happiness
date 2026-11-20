@@ -1,16 +1,16 @@
 """매칭 컨텍스트: 한 번의 쿼리로 이력·초안·재고를 사전 집계해 N+1 을 제거한다."""
 from __future__ import annotations
 
+import calendar
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date
 
-import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..ai.vectors import from_blob
+from ..ai.vectors import Vector, from_blob
 from ..db.models import Allocation, Donor, Person, Request, Resource
 from ..services.settings import get_settings
 
@@ -29,7 +29,6 @@ def months_between(d1: date, d2: date) -> int:
 def add_months(d: date, n: int) -> date:
     y, m = divmod(d.month - 1 + n, 12)
     year, month = d.year + y, m + 1
-    import calendar
     return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
 
 
@@ -52,7 +51,7 @@ class MatchContext:
     today: date
     settings: dict
     persons: dict[int, Person]
-    requests: dict[int, Request]          # 열린 요청(status=open)만
+    requests: dict[int, Request]          # 미해결 요청(status=open|matched)
     resources: dict[int, Resource]
     donors: dict[int, Donor]
     # 사람별 확정/배부완료 이력 [(type, date|None, amount)]
@@ -67,8 +66,8 @@ class MatchContext:
     mean_amount: float = 0.0
     mean_count: float = 0.0
     adjacency: set[frozenset] = field(default_factory=set)
-    req_vec: dict[int, np.ndarray] = field(default_factory=dict)
-    res_vec: dict[int, np.ndarray] = field(default_factory=dict)
+    req_vec: dict[int, Vector] = field(default_factory=dict)
+    res_vec: dict[int, Vector] = field(default_factory=dict)
 
     # ---- 구성 ----
     @classmethod
@@ -112,8 +111,9 @@ class MatchContext:
         ctx.amount_12m, ctx.count_12m = dict(a12), dict(c12)
         pids = {r.person_id for r in requests.values()} or set(persons)
         if pids:
-            ctx.mean_amount = float(np.mean([a12.get(p, 0.0) for p in pids]))
-            ctx.mean_count = float(np.mean([c12.get(p, 0) for p in pids]))
+            n = len(pids)
+            ctx.mean_amount = sum(a12.get(p, 0.0) for p in pids) / n
+            ctx.mean_count = sum(c12.get(p, 0) for p in pids) / n
         if with_vectors:
             for rid, r in requests.items():
                 v = from_blob(r.embedding)
@@ -153,7 +153,3 @@ class MatchContext:
     def donor_district(self, resource: Resource) -> str:
         d = self.donors.get(resource.donor_id) if resource.donor_id else None
         return d.district if d else ""
-
-
-def to_date(v: date | datetime | None) -> date | None:
-    return v.date() if isinstance(v, datetime) else v

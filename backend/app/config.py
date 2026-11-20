@@ -27,3 +27,7 @@ def today() -> date:
     """기준일. HAPPY_TODAY=YYYY-MM-DD 로 고정 가능(테스트·시연용)."""
     v = os.environ.get("HAPPY_TODAY")
     return date.fromisoformat(v) if v else date.today()
+
+
+def default_month(month: str | None = None) -> str:
+    return month or today().strftime("%Y-%m")

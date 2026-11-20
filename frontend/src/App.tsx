@@ -19,7 +19,7 @@ const SettingsPage = lazy(() => import('./features/settings/SettingsPage'))
 // 주 메뉴(동일 폭 5칸). 설정은 우측 상단 아이콘 버튼으로 따로 둔다.
 const NAV: [Page, string][] = [
   ['dashboard', '현황'],
-  ['intake', '요청 등록'],
+  ['intake', '지원 상담'],
   ['board', '매칭 보드'],
   ['registry', '등록/관리'],
   ['review', 'AI 검토함'],

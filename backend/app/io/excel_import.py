@@ -15,15 +15,17 @@ from pathlib import Path
 from typing import Any
 
 import openpyxl
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..ai.fallback_rules import infer_category
-from ..codes import normalize_type, type_of_category
+from ..codes import normalize_gender, normalize_type, parse_rrn, type_of_category
 from ..db.models import Allocation, Donor, Person, Request, Resource
+from ..services.allocation import recompute_resource_allocated
 
 BENEFICIARY_MAP = {
-    "성명": "name", "보호구분": "protection_class", "행정동": "district", "생년월일": "birth_date",
+    "성명": "name", "성별": "gender", "주민등록번호": "rrn", "주민번호": "rrn",
+    "보호구분": "protection_class", "행정동": "district", "생년월일": "birth_date",
     "요청월": "month", "요청일": "requested_at", "요청유형": "type", "세부요청내용": "detail", "해결여부": "solved",
 }
 RESOURCE_MAP = {
@@ -33,7 +35,8 @@ RESOURCE_MAP = {
     "유통기한": "expires_at",
 }
 ALLOCATION_MAP = {
-    "배부월": "month", "배부일": "allocate_date", "성명": "name", "보호구분": "protection_class",
+    "배부월": "month", "배부일": "allocate_date", "성명": "name", "성별": "gender",
+    "주민등록번호": "rrn", "주민번호": "rrn", "보호구분": "protection_class",
     "행정동": "district", "자원유형": "type", "자원분류": "category", "자원내용": "description",
     "단가": "unit_price", "수량": "qty", "기탁자성명": "donor_name",
 }
@@ -41,7 +44,7 @@ MAPS = {"beneficiaries": BENEFICIARY_MAP, "resources": RESOURCE_MAP, "allocation
 KNOWN_IGNORED = {"연번", "총액"}
 
 FIELD_LABEL = {
-    "name": "성명", "protection_class": "보호구분", "district": "행정동", "birth_date": "생년월일",
+    "name": "성명", "gender": "성별", "rrn": "주민등록번호", "protection_class": "보호구분", "district": "행정동", "birth_date": "생년월일",
     "month": "월", "requested_at": "요청일",
     "type": "유형", "detail": "세부 내용", "solved": "해결여부", "donor_name": "기탁자 성명", "donor_phone": "기탁자 연락처",
     "donor_addr": "기탁자 주소", "donated_at": "기탁일", "category": "세부분류", "description": "자원 내용",
@@ -134,6 +137,30 @@ class Importer:
         }
         self.donors: dict[tuple[str, str], Donor] = {(d.name, d.phone): d for d in s.scalars(select(Donor))}
 
+    def _upsert_person(self, d: dict[str, Any], *, history_only: bool = False) -> tuple[Person, bool]:
+        """(성명, 행정동, 보호구분)으로 대상자를 조회·생성하고 비어 있는 생년월일/성별을 보강."""
+        name = str(d.get("name", "")).strip()
+        dist = str(d.get("district", "")).strip()
+        prot = str(d.get("protection_class", "일반")).strip() or "일반"
+        key = (name, dist, prot)
+        rrn_bd, rrn_gender = parse_rrn(d.get("rrn"))
+        bd = (parse_date(d.get("birth_date")) if not history_only else None) or rrn_bd
+        gender = normalize_gender(d.get("gender")) or rrn_gender
+        person = self.persons.get(key)
+        if person is None:
+            person = Person(name=name, gender=gender, district=dist, protection_class=prot,
+                            birth_date=bd, birth_year=bd.year if bd else None, history_only=history_only)
+            self.s.add(person)
+            self.s.flush()
+            self.persons[key] = person
+            return person, True
+        if bd is not None and person.birth_date is None:
+            person.birth_date = bd
+            person.birth_year = bd.year
+        if gender and not person.gender:
+            person.gender = gender
+        return person, False
+
     # --- 대상자 ---
     def import_beneficiaries(self, rows: list[dict]) -> dict:
         created_p = created_r = skipped = invalid = 0
@@ -145,21 +172,8 @@ class Importer:
             if not name or not t:
                 invalid += 1
                 continue
-            dist = str(d.get("district", "")).strip()
-            prot = str(d.get("protection_class", "일반")).strip() or "일반"
-            key = (name, dist, prot)
-            bd = parse_date(d.get("birth_date"))
-            person = self.persons.get(key)
-            if person is None:
-                person = Person(name=name, district=dist, protection_class=prot,
-                                birth_date=bd, birth_year=bd.year if bd else None)
-                self.s.add(person)
-                self.s.flush()
-                self.persons[key] = person
-                created_p += 1
-            elif bd is not None and person.birth_date is None:
-                person.birth_date = bd
-                person.birth_year = bd.year
+            person, is_new = self._upsert_person(d, history_only=False)
+            created_p += int(is_new)
             rd = parse_date(d.get("requested_at"))
             month = normalize_month(d.get("month"), rd)
             detail = str(d.get("detail", "")).strip()
@@ -238,16 +252,8 @@ class Importer:
             if not name or not t:
                 invalid += 1
                 continue
-            dist = str(d.get("district", "")).strip()
-            prot = str(d.get("protection_class", "일반")).strip() or "일반"
-            key = (name, dist, prot)
-            person = self.persons.get(key)
-            if person is None:
-                person = Person(name=name, district=dist, protection_class=prot, history_only=True)
-                self.s.add(person)
-                self.s.flush()
-                self.persons[key] = person
-                created_persons += 1
+            person, is_new = self._upsert_person(d, history_only=True)
+            created_persons += int(is_new)
             ad = parse_date(d.get("allocate_date"))
             cat = str(d.get("category", "")).strip()
             desc = str(d.get("description", "")).strip()
@@ -294,13 +300,7 @@ class Importer:
 
 def recompute_stock(s: Session) -> None:
     """resource.qty_allocated 를 확정/배부완료 allocation 합계로 재계산 (불일치 원천 차단)."""
-    sums = defaultdict(int)
-    for rid, q in s.execute(select(Allocation.resource_id, Allocation.qty).where(
-            Allocation.status.in_(("confirmed", "delivered")), Allocation.resource_id.is_not(None))):
-        sums[rid] += q
-    for r in s.scalars(select(Resource)):
-        r.qty_allocated = sums.get(r.id, 0)
-    s.flush()
+    recompute_resource_allocated(s)
 
 
 # ---------------- 리포트 ----------------
@@ -329,7 +329,8 @@ def build_report(s: Session) -> dict[str, Any]:
     n = len(allocs)
     return {
         "totals": {"persons": len(persons), "requests": len(reqs), "resources": len(resources),
-                   "donors": s.query(Donor).count(), "allocations": s.query(Allocation).count()},
+                   "donors": s.scalar(select(func.count()).select_from(Donor)) or 0,
+                   "allocations": s.scalar(select(func.count()).select_from(Allocation)) or 0},
         "request_status": dict(st),
         "allocation_link": {
             "imported": n,
@@ -366,12 +367,12 @@ def validate_extra_map(kind: str, extra: dict[str, str] | None, headers: list[st
     return out
 
 
-DATE_FIELDS = {"requested_at", "donated_at", "allocate_date", "expires_at"}
+DATE_FIELDS = {"requested_at", "donated_at", "allocate_date", "expires_at", "birth_date"}
 NUMBER_FIELDS = {"qty", "unit_price"}
 
 
 def field_accepts(field: str, values: list[Any]) -> bool:
-    """추천 매핑의 타당성: 날짜/월/숫자 필드에는 그런 값이 실제로 들어 있는 열만 허용한다(소형 모델의 엉뚱한 추천 차단)."""
+    """추천 매핑의 타당성: 날짜/월/숫자/성별/주민번호 필드에는 그런 값이 실제로 들어 있는 열만 허용한다(소형 모델의 엉뚱한 추천 차단)."""
     vals = [v for v in values if v not in (None, "")]
     if not vals:
         return True                                   # 값이 없으면 판단 불가 → 막지 않음
@@ -381,6 +382,10 @@ def field_accepts(field: str, values: list[Any]) -> bool:
         return sum((parse_date(v) is not None) or bool(re.match(r"^\d{4}[-./]\d{1,2}", str(v).strip())) for v in vals) >= max(1, len(vals) // 2)
     if field in NUMBER_FIELDS:
         return sum(to_int(v, -1) >= 0 and bool(re.search(r"\d", str(v))) for v in vals) >= max(1, len(vals) // 2)
+    if field == "gender":
+        return sum(bool(normalize_gender(v)) for v in vals) >= max(1, len(vals) // 2)
+    if field == "rrn":
+        return sum(bool(parse_rrn(v)[1]) for v in vals) >= max(1, len(vals) // 2)
     return True
 
 

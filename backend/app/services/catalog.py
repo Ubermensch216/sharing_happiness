@@ -13,10 +13,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..codes import (
-    ALLOWED_TYPE_ICONS, CATEGORIES, CATEGORY_LABELS, PROTECTION_CLASSES, PROTECTION_WEIGHT,
+    ALLOWED_TYPE_ICONS, CATEGORIES, CATEGORY_LABELS, GENDERS, PROTECTION_CLASSES, PROTECTION_WEIGHT,
     TYPE_ICONS, TYPE_SHORTS, TYPES, VULNERABILITY_TAGS, _TYPE_ALIASES, type_of_category,
 )
-from ..db.models import Allocation, Donor, Person, Request, Resource, Setting
+from ..db.kv import get_setting, set_setting
+from ..db.models import Allocation, Donor, Person, Request, Resource
 
 KEY_DISTRICTS = "catalog.districts"
 KEY_PROTECTION = "catalog.protection"
@@ -38,17 +39,33 @@ class CatalogError(ValueError):
 
 
 def _load(s: Session, key: str):
-    row = s.get(Setting, key)
-    return None if row is None else row.value
+    return get_setting(s, key)
 
 
 def _save(s: Session, key: str, value) -> None:
-    row = s.get(Setting, key)
-    if row is None:
-        s.add(Setting(key=key, value=value))
-    else:
-        row.value = value
-    s.flush()
+    set_setting(s, key, value, flush=True)
+
+
+def _find_type(items: list[dict], code: str) -> dict:
+    cur = next((t for t in items if t["code"] == code), None)
+    if cur is None:
+        raise CatalogError("자원 유형을 찾을 수 없습니다", 404)
+    return cur
+
+
+def _find_category(cur: dict, cat_code: str) -> dict:
+    cat = next((c for c in cur["categories"] if c["code"] == cat_code), None)
+    if cat is None:
+        raise CatalogError("세부분류를 찾을 수 없습니다", 404)
+    return cat
+
+
+def _check_code_unused(s: Session, *, req_col, res_col, alloc_col, code: str) -> None:
+    rq = s.scalar(select(func.count()).select_from(Request).where(req_col == code)) or 0
+    rs = s.scalar(select(func.count()).select_from(Resource).where(res_col == code)) or 0
+    al = s.scalar(select(func.count()).select_from(Allocation).where(alloc_col == code)) or 0
+    if rq or rs or al:
+        raise CatalogError(f"요청 {rq}건·자원 {rs}건·배부 {al}건이 사용 중이라 삭제할 수 없습니다", 409)
 
 
 def _clean(name, limit: int, label: str) -> str:
@@ -149,8 +166,7 @@ def district_add(s: Session, name) -> None:
 
 
 def _adjacency(s: Session) -> list[list[str]]:
-    row = s.get(Setting, "district_adjacency")
-    return [list(p) for p in (row.value if row else [])]
+    return [list(p) for p in (_load(s, "district_adjacency") or [])]
 
 
 def district_rename(s: Session, old: str, name) -> None:
@@ -289,6 +305,7 @@ def code_table(s: Session) -> dict:
         "categories": {t["code"]: [{"code": c["code"], "label": c["label"]} for c in t["categories"]] for t in items},
         "protection_classes": protection_names(s),
         "districts": district_names(s),
+        "genders": list(GENDERS),
         "vulnerability_tags": VULNERABILITY_TAGS,
     }
 
@@ -352,9 +369,7 @@ def type_add(s: Session, name, short="", icon="shapes", code=None) -> None:
 
 def type_update(s: Session, code: str, name=None, short=None, icon=None) -> None:
     items = types_raw(s)
-    cur = next((t for t in items if t["code"] == code), None)
-    if cur is None:
-        raise CatalogError("자원 유형을 찾을 수 없습니다", 404)
+    cur = _find_type(items, code)
     if name is not None:
         n = _clean(name, MAX_TYPE_NAME, "자원 유형")
         if n != cur["name"] and any(t["name"] == n for t in items):
@@ -372,15 +387,10 @@ def type_update(s: Session, code: str, name=None, short=None, icon=None) -> None
 
 def type_delete(s: Session, code: str) -> None:
     items = types_raw(s)
-    if not any(t["code"] == code for t in items):
-        raise CatalogError("자원 유형을 찾을 수 없습니다", 404)
+    _find_type(items, code)
     if len(items) <= 1:
         raise CatalogError("자원 유형은 최소 1개가 있어야 합니다")
-    rq = s.scalar(select(func.count()).select_from(Request).where(Request.type == code)) or 0
-    rs = s.scalar(select(func.count()).select_from(Resource).where(Resource.type == code)) or 0
-    al = s.scalar(select(func.count()).select_from(Allocation).where(Allocation.type == code)) or 0
-    if rq or rs or al:
-        raise CatalogError(f"요청 {rq}건·자원 {rs}건·배부 {al}건이 사용 중이라 삭제할 수 없습니다", 409)
+    _check_code_unused(s, req_col=Request.type, res_col=Resource.type, alloc_col=Allocation.type, code=code)
     _save(s, KEY_TYPES, [t for t in items if t["code"] != code])
     cd = _load(s, "cooldown_by_type")
     if isinstance(cd, dict) and code in cd:
@@ -389,9 +399,7 @@ def type_delete(s: Session, code: str) -> None:
 
 def category_add(s: Session, type_code: str, label, code=None) -> None:
     items = types_raw(s)
-    cur = next((t for t in items if t["code"] == type_code), None)
-    if cur is None:
-        raise CatalogError("자원 유형을 찾을 수 없습니다", 404)
+    cur = _find_type(items, type_code)
     lbl = _clean(label, MAX_CAT_LABEL, "세부분류")
     if any(c["label"] == lbl for c in cur["categories"]):
         raise CatalogError("이미 있는 세부분류입니다", 409)
@@ -413,12 +421,8 @@ def category_add(s: Session, type_code: str, label, code=None) -> None:
 
 def category_update(s: Session, type_code: str, cat_code: str, label) -> None:
     items = types_raw(s)
-    cur = next((t for t in items if t["code"] == type_code), None)
-    if cur is None:
-        raise CatalogError("자원 유형을 찾을 수 없습니다", 404)
-    cat = next((c for c in cur["categories"] if c["code"] == cat_code), None)
-    if cat is None:
-        raise CatalogError("세부분류를 찾을 수 없습니다", 404)
+    cur = _find_type(items, type_code)
+    cat = _find_category(cur, cat_code)
     lbl = _clean(label, MAX_CAT_LABEL, "세부분류")
     if lbl != cat["label"] and any(c["label"] == lbl for c in cur["categories"]):
         raise CatalogError("이미 있는 세부분류입니다", 409)
@@ -428,17 +432,10 @@ def category_update(s: Session, type_code: str, cat_code: str, label) -> None:
 
 def category_delete(s: Session, type_code: str, cat_code: str) -> None:
     items = types_raw(s)
-    cur = next((t for t in items if t["code"] == type_code), None)
-    if cur is None:
-        raise CatalogError("자원 유형을 찾을 수 없습니다", 404)
-    if not any(c["code"] == cat_code for c in cur["categories"]):
-        raise CatalogError("세부분류를 찾을 수 없습니다", 404)
+    cur = _find_type(items, type_code)
+    _find_category(cur, cat_code)
     if len(cur["categories"]) <= 1:
         raise CatalogError("유형당 세부분류는 최소 1개가 있어야 합니다")
-    rq = s.scalar(select(func.count()).select_from(Request).where(Request.category == cat_code)) or 0
-    rs = s.scalar(select(func.count()).select_from(Resource).where(Resource.category == cat_code)) or 0
-    al = s.scalar(select(func.count()).select_from(Allocation).where(Allocation.category == cat_code)) or 0
-    if rq or rs or al:
-        raise CatalogError(f"요청 {rq}건·자원 {rs}건·배부 {al}건이 사용 중이라 삭제할 수 없습니다", 409)
+    _check_code_unused(s, req_col=Request.category, res_col=Resource.category, alloc_col=Allocation.category, code=cat_code)
     cur["categories"] = [c for c in cur["categories"] if c["code"] != cat_code]
     _save(s, KEY_TYPES, items)

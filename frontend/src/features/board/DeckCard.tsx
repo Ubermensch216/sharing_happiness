@@ -1,23 +1,8 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import type { Candidate, ResourceCardData } from '../../types'
-import { TypeChip } from '../../components/ui'
+import { Gauge, TypeChip } from '../../components/ui'
 import { colorVar, resourceCode } from '../../design/tokens'
 import { Icon, TypeIcon, Lock, Hourglass } from '../../components/icons'
-
-export function Gauge({ r }: { r: Pick<ResourceCardData, 'qty_total' | 'qty_allocated' | 'qty_drafted'> }) {
-  const t = Math.max(1, r.qty_total)
-  const a = (r.qty_allocated / t) * 100
-  const d = (r.qty_drafted / t) * 100
-  return (
-    <div className="gauge h-2 w-full overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }} role="img"
-      aria-label={`배부 ${r.qty_allocated}, 초안 ${r.qty_drafted}, 전체 ${r.qty_total}`}>
-      <div className="flex h-full">
-        <i style={{ width: `${a}%`, background: `var(--sage)` }} />
-        <i style={{ width: `${d}%`, background: 'repeating-linear-gradient(45deg, var(--accent) 0 4px, transparent 4px 8px)' }} />
-      </div>
-    </div>
-  )
-}
 
 export function DeckCardView({ r, lift, score, selected }: { r: ResourceCardData; lift?: boolean; score?: Candidate; selected?: boolean }) {
   const done = r.qty_free <= 0

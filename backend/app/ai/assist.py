@@ -11,7 +11,7 @@ from ..db.models import ExplanationCache
 from ..matching.context import MatchContext
 from ..matching.engine import evaluate_pair
 from . import explain, fallback_rules, prompts
-from .ollama_client import OllamaClient, OllamaError, OllamaUnavailable
+from .ollama_client import OllamaClient
 
 
 def cache_key(request_id: int, resource_id: int) -> str:
@@ -65,32 +65,14 @@ async def explain_llm(s: Session, request_id: int, resource_id: int, client: Oll
 # ---------------- 자연어 명령 ----------------
 _TYPE_ENUM = list(TYPES)
 _WEIGHT_PROPS = {k: {"type": "number", "minimum": 0, "maximum": 1} for k in ("need", "urgency", "vulnerability", "fairness", "proximity")}
-
-TOOLS = [
-    {"type": "function", "function": {
-        "name": "set_filter", "description": "사람 보드의 필터를 설정한다",
-        "parameters": {"type": "object", "properties": {
-            "type": {"type": "string", "enum": _TYPE_ENUM}, "protection_class": {"type": "string", "enum": PROTECTION_CLASSES},
-            "tag": {"type": "string", "enum": VULNERABILITY_TAGS}, "text": {"type": "string"}}}}},
-    {"type": "function", "function": {
-        "name": "set_weights", "description": "점수 가중치를 바꾼다(0~1, 합계는 자동 보정)",
-        "parameters": {"type": "object", "properties": _WEIGHT_PROPS}}},
-    {"type": "function", "function": {
-        "name": "set_strategy", "description": "0=긴급 우선, 1=공평 분배",
-        "parameters": {"type": "object", "properties": {"value": {"type": "number", "minimum": 0, "maximum": 1}}, "required": ["value"]}}},
-    {"type": "function", "function": {
-        "name": "run_autopilot", "description": "AI 자동 배치를 실행한다",
-        "parameters": {"type": "object", "properties": {
-            "types": {"type": "array", "items": {"type": "string", "enum": _TYPE_ENUM}},
-            "strategy": {"type": "number", "minimum": 0, "maximum": 1}}}}},
-    {"type": "function", "function": {
-        "name": "find_people", "description": "조건에 맞는 사람을 찾는다",
-        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
-    {"type": "function", "function": {
-        "name": "find_resources", "description": "조건에 맞는 자원을 찾는다",
-        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
-]
-ALLOWED_TOOLS = {t["function"]["name"] for t in TOOLS}
+_ARG_KEYS = {
+    "set_filter": ("type", "protection_class", "tag", "text"),
+    "set_strategy": ("value",),
+    "run_autopilot": ("types", "strategy"),
+    "find_people": ("query",), "find_resources": ("query",),
+    "set_weights": tuple(_WEIGHT_PROPS),
+}
+ALLOWED_TOOLS = set(_ARG_KEYS)
 
 
 def validate_action(name: str, args: dict) -> dict | None:
@@ -196,15 +178,6 @@ def command_schema() -> dict:
         "message": {"type": "string"}}, "required": ["actions", "message"]}
 
 
-_ARG_KEYS = {
-    "set_filter": ("type", "protection_class", "tag", "text"),
-    "set_strategy": ("value",),
-    "run_autopilot": ("types", "strategy"),
-    "find_people": ("query",), "find_resources": ("query",),
-    "set_weights": tuple(_WEIGHT_PROPS),
-}
-
-
 def actions_from_structured(raw: dict) -> list[dict]:
     """구조화 출력 → 검증된 액션. 비어 있는 값은 버리고, 쓸모없는 액션(빈 필터 등)은 제외한다."""
     out: list[dict] = []
@@ -256,7 +229,9 @@ async def interpret_command(client: OllamaClient | None, text: str) -> dict:
 
 # ---------------- 엑셀 헤더 매핑 제안 ----------------
 _SYNONYMS = {
-    "name": ["이름", "성명", "대상자", "수혜자", "신청자"], "protection_class": ["보호", "수급", "구분"],
+    "name": ["이름", "성명", "대상자", "수혜자", "신청자"], "gender": ["성별", "남녀"],
+    "rrn": ["주민등록", "주민번호"], "birth_date": ["생년월일", "생일", "출생"],
+    "protection_class": ["보호", "수급", "구분"],
     "district": ["동", "지역", "주소지"], "type": ["유형", "종류"], "detail": ["내용", "상세", "사유"],
     "requested_at": ["요청일", "신청일", "접수일"], "month": ["월"], "solved": ["해결", "처리", "완료"],
     "donor_name": ["기탁자", "후원자"], "donor_phone": ["연락처", "전화"], "donor_addr": ["주소"],

@@ -1,42 +1,250 @@
-# 행복나눔 AI 매칭 서비스
+# 행복나눔 AI 매칭 서비스 — 사용자 매뉴얼
 
-자원 카드를 사람 카드 위에 끌어다 놓는 **매칭 보드**와, 로컬 LLM(Ollama)이 돕는 3단계 하이브리드 매칭 엔진을 갖춘 복지 자원 연계 웹 서비스. 이 PC에서 `start.bat` 한 번으로 실행하며 로그인이 없습니다.
+> **자원 카드를 사람 카드 위에 끌어다 놓는 매칭 보드**와 **창구 민원용 지원 상담 워크벤치**, 그리고 **로컬 LLM(Ollama) 3단계 하이브리드 매칭 엔진**을 갖춘 복지 자원 연계 웹 서비스입니다.  
+> 모든 데이터와 AI 추론은 **이 PC 내부에서만** 처리되며, 별도 로그인 없이 `start.bat` 한 번으로 실행합니다.
 
-- 사용법: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
-- 설계: [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) · 세부 구현계획과 결과: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
+- 상세 업무 가이드: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+- 설계 문서: [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) · 구현·경량화 기록: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
 
-## 빠른 시작
+---
+
+## 목차
+
+1. [시스템 요구사항](#1-시스템-요구사항)
+2. [설치 방법 (완벽 가이드)](#2-설치-방법-완벽-가이드)
+3. [실행 및 접속 방법](#3-실행-및-접속-방법)
+4. [주요 화면 및 핵심 기능](#4-주요-화면-및-핵심-기능)
+5. [월 배분 표준 업무 흐름](#5-월-배분-표준-업무-흐름)
+6. [3단계 하이브리드 매칭 및 점수 계산 기준](#6-3단계-하이브리드-매칭-및-점수-계산-기준)
+7. [데이터 관리 · 백업 · 복원](#7-데이터-관리--백업--복원)
+8. [문제 해결 (FAQ)](#8-문제-해결-faq)
+9. [개발 · 테스트 · 배포 패키징](#9-개발--테스트--배포-패키징)
+
+---
+
+## 1. 시스템 요구사항
+
+| 구분 | 배포 패키지(`sharing_happiness_deploy.zip`) 사용 시 | 소스에서 직접 빌드 시 |
+|---|---|---|
+| 운영체제 | Windows 10 / 11 (64bit) | Windows 10 / 11 (64bit) |
+| **Python** | **3.12 이상 필수** (설치 시 `Add python.exe to PATH` 체크) | **3.12 이상 필수** |
+| **Node.js** | **불필요** (`frontend/dist` 사전 빌드 포함) | 20 이상 (화면 재빌드용) |
+| **AI 기능 (선택)** | RAM 16GB 권장 · [Ollama](https://ollama.com) + `gemma4:e2b`, `bge-m3` | 동일 |
+| 브라우저 | Chrome / Edge 최신 버전 | 동일 |
+
+> **AI 없이도 완전 동작합니다.** PC 사양이 낮거나 인터넷이 제한된 환경에서도 규칙 기반 매칭 보드, 자동 배치 최적화, 지원 상담, 엑셀 입출력 등 모든 핵심 기능이 그대로 동작합니다.
+
+---
+
+## 2. 설치 방법 (완벽 가이드)
+
+### 2.1 사전 준비: Python 설치 확인
+
+1. [python.org/downloads](https://www.python.org/downloads/) 에서 **Python 3.12 이상**을 내려받아 설치합니다.
+2. 설치 첫 화면 하단의 **`Add python.exe to PATH`** 체크박스를 **반드시 선택**한 뒤 설치를 진행합니다.
+3. 설치 후 명령 프롬프트(`cmd`)에서 아래 명령으로 버전을 확인합니다.
+   ```bat
+   python --version
+   ```
+
+### 2.2 배포 폴더 준비 및 최초 1회 설치 (`setup.bat`)
+
+1. 배포 파일(`sharing_happiness_deploy.zip`)을 원하는 위치(예: `C:\sharing_happiness`)에 압축 해제합니다.  
+   *(한글·공백이 적은 경로를 권장합니다.)*
+2. 폴더 안의 **`setup.bat`** 을 더블클릭합니다.
+3. `setup.bat` 이 다음 5단계를 자동으로 수행합니다.
+   - **[1/5] Python 가상환경 생성**: `backend\.venv` 폴더를 만듭니다.
+   - **[2/5] 필수 백엔드 패키지 설치**: 초경량 런타임 패키지 6종(`fastapi`, `uvicorn`, `sqlalchemy`, `openpyxl`, `httpx`, `python-multipart`)만 빠르게 설치합니다.
+   - **[3/5] 화면 파일 확인**: 배포 패키지에는 사전 빌드된 `frontend\dist`가 포함되어 있어 즉시 통과합니다. *(소스 배포판에서 `dist`가 없을 때만 Node.js로 자동 빌드)*
+   - **[4/5] Ollama 확인 및 설치 (선택)**: 로컬 AI 실행기인 Ollama가 없으면 `winget` 또는 공식 설치 파일로 설치를 시도합니다.
+   - **[5/5] AI 모델 다운로드 (선택)**: 추론 모델(`gemma4:e2b`)과 의미 유사도 모델(`bge-m3`)을 내려받습니다. *(용량이 크므로 네트워크 환경에 따라 수 분 걸릴 수 있으며, 실패해도 규칙 기반 기능은 정상 동작)*
+
+### 2.3 (선택) AI 기능만 나중에 수동으로 켜기
+
+최초 설치 때 네트워크 문제로 AI 설치를 건너뛰었다면, 나중에 [ollama.com](https://ollama.com)에서 Ollama를 설치한 뒤 명령 프롬프트에서 아래 두 줄만 실행하면 자동으로 연결됩니다.
+
+```bat
+ollama pull gemma4:e2b
+ollama pull bge-m3
 ```
-setup.bat        # 최초 1회 (Python 3.12+, 화면 빌드에는 Node.js)
-start.bat        # 실행 → http://127.0.0.1:8000
-```
 
-## 3단계 하이브리드 매칭
-1. **규칙 엔진** — 하드 제약(요청 상태·유형·유형별 쿨다운·월 최대·재고·유통기한)과 5요소 점수. 드래그 시작 시 즉시(<100ms).
-2. **의미 유사도(bge-m3)** — 요청 문장 ↔ 자원 설명 임베딩 코사인으로 필요 적합도 보정, 분류/내용 불일치 탐지.
-3. **추론(gemma4:e2b)** — 등록 시 백그라운드로 요청·자원을 구조화(enum 스키마 강제 + 서버 검증), 추천 사유 문장 생성(수치는 엔진 값만 사용, 어긋나면 폐기).
+---
 
-LLM은 DB를 직접 바꾸지 않습니다(제안 → 사람 확인 → 확정). Ollama가 꺼져도 1단계는 그대로 동작합니다.
+## 3. 실행 및 접속 방법
 
-## 구조
-```
+| 목적 | 실행 파일 | 접속 주소 / 설명 |
+|---|---|---|
+| **일반 실행 (이 PC 전용)** | `start.bat` | `http://127.0.0.1:8000` (서버 준비 후 브라우저 자동 실행, 약 3~10초) |
+| **같은 사무실 PC와 공유** | `start_lan.bat` | 같은 사내망 PC에서 `http://<이 PC의 IP>:8000` 으로 접속 |
+| **체험용 테스트 데이터 넣기** | `load_demo_data.bat` | 대상자 120명 · 자원 40건 · 배부 80건 샘플을 DB에 적재(중복 없음, 자동 백업) |
+| **서비스 종료** | 실행 중인 검은 창 닫기 또는 `Ctrl+C` | 업데이트 후에는 반드시 기존 창을 닫고 `start.bat` 을 다시 실행 |
+
+> **LAN 공유(`start_lan.bat`) 보안 주의**  
+> 별도 로그인이 없으며 대상자 실명·연락처가 그대로 표시됩니다. 신뢰할 수 있는 **사내 개인 네트워크**에서만 사용하고, Windows 방화벽 허용 창이 뜨면 **개인 네트워크만** 허용하세요. 공용 Wi-Fi에서는 절대 사용하지 마세요.
+
+---
+
+## 4. 주요 화면 및 핵심 기능
+
+상단 고정 헤더에서 **기관 로고·기관명**, **AI 상태 표시등**(초록 불=준비됨, 깜빡임=분석 중, 회색=규칙 전용), **5개 주 메뉴**, **배분 월 선택**, **`Ctrl+K` 자연어 명령창**, **설정(⚙)** 에 언제든 접근할 수 있습니다.
+
+### ① 현황 (대시보드)
+
+![현황 대시보드](docs/screenshots/01-dashboard.png)
+
+- **월별 브리핑**: 선택한 월의 확정 건수·금액, 미해결 요청, 60일 이상 장기 대기, 유통기한 임박·재고 부족 유형을 한눈에 요약합니다.
+- **클릭형 KPI 카드 5종**: 미해결 요청 · 재고 있는 자원 · 이번 달 확정 · AI 검토 대기 · AI 제안 수락률을 표시하며, 카드를 누르면 해당 목록 화면으로 필터가 적용된 채 바로 이동합니다.
+- **유형별 수요 vs 재고 & 우선 알림**: 유형별 요청 대비 재고 막대 그래프, 이번 달 유형별 확정 표, 60일+ 장기 대기 목록, 유통기한 임박·재고 부족 자원 목록을 제공합니다.
+
+### ② 지원 상담 (민원 접수 · 실시간 AI 매칭)
+
+![지원 상담](docs/screenshots/02-intake.png)
+
+- **① 지원 대상자 (민원인)**: 기존 대상자 실시간 조회(검색 전 목록 비노출) 또는 신규 등록(동명이인 자동 감지, 성별 3단 토글, 생년월일 6/8자리 빠른 입력 및 만 나이 자동 계산). 대상자를 선택하면 이번 달 배부 한도, 최근 1년 수혜 이력, 유형별 쿨다운 경고, 진행 중인 기존 요청을 한눈에 보여주는 **360° 브리핑 카드**가 나타납니다.
+- **② 요청 내용 & AI 분석**: 진행 중인 기존 요청을 선택하거나 상담 내용을 자유 문장으로 입력한 뒤 **[AI로 분석 & 맞춤 자원 찾기]** 를 누르면 복합 욕구·긴급도(1~5)·취약 태그를 자동 추출합니다.
+- **③ 보유 자원 매칭 추천 & 원스톱 실행 바**: 대상자의 쿨다운·월 한도·적합도가 실시간 반영된 보유 자원 카드를 `긴급 우선 / 균형 / 공평 분배` 전략별로 비교하고, 하단 실행 바에서 **요청만 등록 / 요청 등록 + 초안 / 요청 등록 + 즉시 확정** 및 **현장 배부완료**까지 한 화면에서 처리합니다.
+
+### ③ 매칭 보드 (드래그&드롭 · AI 자동 배치 · 확정 트레이)
+
+![매칭 보드](docs/screenshots/03-board.png)
+
+- **좌측 자원 덱 & AI 자동 배치**: 상단 고정 **AI 자동 배치** 패널에서 대상 유형과 전략 슬라이더(`긴급 우선 ↔ 공평 분배`)를 고르고 실행하면, 수학적 최적화(Min-Cost Max-Flow)로 전체 배분안을 1초 이내에 제안합니다. 자원 카드를 클릭하거나 집으면 남은 수량 게이지와 유통기한 D-day를 확인하며 매칭할 수 있습니다.
+- **중앙 대상자 보드**: 자원 카드를 선택·드래그하면 **적합도에 따라 사람 카드가 초록색으로 발광**하고, 쿨다운·월 한도·유형 불일치 대상자는 🔒 아이콘과 사유가 표시됩니다.
+  - **드래그 조작**: 자원→사람 드롭(드래그 중 숫자키 `1~9`·휠로 수량 조절), 자원→유형 레인 드롭(해당 유형 최고 적합자 자동 배정), 사람→자원 드래그(그 사람 맞춤 순 정렬), 스티커 이동 및 휴지통 드롭 취소.
+  - **규칙 예외 배정**: 쿨다운·월 한도 위반 시에도 현장 판단을 존중해 **예외 사유 입력창**을 거쳐 배정할 수 있으며 감사 로그에 기록됩니다. *(재고 없음·유통기한 만료는 불가)*
+  - **키보드 접근성**: `Tab` 이동 → `Space` 집기 → 방향키 이동 → `Space` 놓기(`Esc` 취소), `Ctrl+Z` / `Ctrl+Shift+Z` 무제한 되돌리기·다시하기.
+- **우측 확정 트레이**: 점선 테두리의 AI 제안은 **수락**(`모두 수락`) 후 **확정**해야 최종 반영됩니다. 각 항목의 `왜 추천했나요?`로 추천 근거(칩 + AI/규칙 한 줄 설명)를 확인하고, 확정 취소도 즉시 처리합니다.
+
+### ④ 등록/관리 (목록 관리 · 엑셀 가져오기/내보내기)
+
+![등록/관리](docs/screenshots/04-registry.png)
+
+- **4개 관리 탭(건수 배지·정렬·검색·페이지네이션)**: **요청**(종결·다시 열기·삭제), **자원**(색상 태그·문장/사진 AI 등록·수정), **대상자**(성별 필터·생년월일·빠른 `+ 요청`), **배부 현황**(배부완료·취소·서명용 배부 명단 인쇄용 엑셀).
+- **엑셀 가져오기**: 기존 엑셀(대상자·자원·배부)을 드래그해 한 번에 가져옵니다. 열 이름이 다르면 **열 이름 확인 창**에서 AI/규칙 추천 매핑을 검토할 수 있으며, 중복 행은 자동 건너뛰고 가져오기 전 DB를 자동 백업합니다. 완료 후 연결률·동명이인 후보·분류 불일치 의심이 담긴 **이관 리포트**를 제공합니다.
+
+### ⑤ AI 검토함
+
+![AI 검토함](docs/screenshots/05-review.png)
+
+- AI 분석 신뢰도가 낮거나(60% 미만), 등록된 분류와 실제 자원/요청 내용이 어긋난 항목만 따로 모아 보여줍니다.
+- **AI는 원본 데이터를 절대 임의로 바꾸지 않습니다.** 담당자가 내용을 비교한 뒤 **[AI 제안 적용]** 또는 **[원본 유지]** 를 선택할 때만 반영됩니다.
+
+### ⑥ 설정 (매칭 기준 · 기준 정보 · 시스템)
+
+![설정](docs/screenshots/06-settings.png)
+
+- **매칭 기준**: 5대 점수 가중치 슬라이더(긴급 우선 / 균형 / 공평 분배 프리셋), 기본 쿨다운 및 유형별 쿨다운, 월 최대 배부 건수, 자동 배치 최소 점수, 유통기한 임박 기준일 설정.
+- **기준 정보**: 기관 실정에 맞게 **자원 유형·세부분류(이름·짧은 이름·아이콘)**, **지원 대상자 보호구분 및 취약도 점수**, **행정동 및 인접 행정동 표**를 자유롭게 추가·수정·삭제할 수 있습니다.
+- **시스템**: 헤더 **기관 로고(아이콘)·기관명** 설정, 라이트/다크 테마·글자 크기(3단계)·완료 축하 효과, Ollama/AI 큐 상태 확인 및 **전체 재분석**, **즉시 백업** 및 백업 목록, **감사 로그** 조회.
+
+### ⑦ 자연어 명령창 (`Ctrl+K`)
+
+- 화면 어디서나 `Ctrl+K` 또는 상단 **`무엇을 도와드릴까요?`** 버튼을 눌러 자연어로 명령할 수 있습니다. (예: *"이번 달 쌀은 기초수급 어르신 먼저"*, *"자동 배치 해줘"*)
+- AI가 해석한 필터·가중치·자동 배치 변경 칩을 미리 보여주고, 담당자가 **[적용]** 을 눌렀을 때만 실행됩니다.
+
+---
+
+## 5. 월 배분 표준 업무 흐름
+
+1. **데이터 등록**: `등록/관리 → 엑셀 가져오기`로 일괄 적재하거나, 창구 민원은 `지원 상담`에서 실시간 접수합니다.
+2. **AI 검토 확인**: `AI 검토함`에 올라온 분류 불일치 의심 항목을 확인해 정리합니다.
+3. **AI 자동 배치**: `매칭 보드`에서 `✨ AI 자동 배치`로 이번 달 초안을 한 번에 생성합니다.
+4. **현장 조정 및 확정**: 드래그로 일부 배정을 조정·이동·취소한 뒤 `모두 수락 → 확정`을 눌러 재고와 요청 상태를 반영합니다.
+5. **명단 출력**: `등록/관리 → 배부 현황 → 배부 명단(서명용)` 엑셀을 내려받아 출력하고, 전달 완료 시 `배부완료`로 처리합니다.
+
+---
+
+## 6. 3단계 하이브리드 매칭 및 점수 계산 기준
+
+### 3단계 하이브리드 엔진
+
+1. **1단계 · 규칙 엔진 (즉시, <100ms)**: 하드 제약(요청 상태·유형 일치·유형별 쿨다운·월 최대 건수·재고·유통기한) 검증 및 5요소 적합도 점수 산출.
+2. **2단계 · 의미 유사도 (`bge-m3`)**: 요청 문장과 자원 설명의 임베딩 코사인 유사도로 세부분류가 비어 있어도 필요 적합도를 정밀 보정하고 분류 불일치를 탐지합니다.
+3. **3단계 · 추론·설명 (`gemma4:e2b`)**: 등록 시 백그라운드 큐에서 요청·자원을 구조화하고(enum 스키마 강제 + 서버 검증), 요청 시 엔진 수치만 근거로 한 추천 사유 문장을 생성합니다.
+
+### 적합도 점수 (100점 만점, 기본 가중치)
+
+| 요소 | 기본 비중 | 계산 방식 |
+|---|---:|---|
+| **필요 적합도** | 30% | 세부분류 일치 `1.0` / 유형만 일치 `0.6` (+ `bge-m3` 의미 유사도로 `0.6~1.0` 보정) |
+| **긴급도** | 25% | AI 긴급도(1~5) 정규화 `× 0.6` + 대기일수(60일 만점) `× 0.4` |
+| **취약도** | 20% | 보호구분 가중치(기초수급 `1.0` / 차상위 `0.6` / 일반 `0.3`, 설정 변경 가능) + 취약 태그 가산(최대 `+0.2`) |
+| **공평성** | 15% | 최근 12개월 수혜 금액·횟수가 평균보다 적을수록 높음 |
+| **근접성** | 10% | 기탁자↔대상자 행정동 동일 `1.0` / 인접 `0.6` / 기타 `0.3` *(설정에서 인접 행정동 입력 시 0.6 활성)* |
+
+---
+
+## 7. 데이터 관리 · 백업 · 복원
+
+- **운영 DB 위치**: `var\happiness.db` *(개인정보 포함 — 외부 공유·유출 주의)*
+- **자동 백업**: 서비스 시작 시, 엑셀 가져오기 직전, 배부 확정 후(5분 간격) 자동으로 `var\backups\` 에 저장됩니다(최근 14개 보관).
+- **수동 백업**: `설정 → 시스템 → 지금 백업` 또는 `python -m app.cli backup`
+- **복원 방법**:
+  1. 실행 중인 서버 창(`start.bat`)을 닫아 종료합니다.
+  2. `var\backups\` 에서 복원할 `.db` 파일을 복사해 `var\happiness.db` 에 덮어씁니다. *(기존 `happiness.db-wal`, `happiness.db-shm` 파일이 남아 있다면 함께 삭제)*
+  3. `start.bat` 을 다시 실행합니다.
+
+---
+
+## 8. 문제 해결 (FAQ)
+
+| 증상 | 해결 방법 |
+|---|---|
+| `Python 3.12 이상이 필요합니다` 오류 | [python.org](https://www.python.org)에서 Python 3.12+ 설치 시 **`Add python.exe to PATH`** 를 체크하고 PC 재로그인 후 `setup.bat` 재실행 |
+| 브라우저가 자동으로 열리지 않음 | 검은 창에 `Uvicorn running` 이 표시될 때까지 3~10초 기다린 뒤 `http://127.0.0.1:8000` 을 직접 입력 |
+| 화면이 하얗게 나오거나 옛 버전이 보임 | 브라우저에서 `Ctrl+F5` 강력 새로고침. 업데이트 직후라면 기존 검은 창을 닫고 `start.bat` 재실행 |
+| `포트 8000 을 다른 프로그램이 사용 중` | 8000번 포트를 쓰는 프로그램을 종료하거나 `backend\.venv\Scripts\python.exe -m app.cli serve --port 8080 --open` 으로 포트 변경 실행 |
+| 상단 AI 표시등이 회색(`AI 쉬는 중`) | Ollama 실행 여부와 `ollama list` 에 `gemma4:e2b`, `bge-m3` 가 있는지 확인. 없어도 규칙 기반 매칭은 정상 동작 |
+| AI 분석이 완료되기 전에 배정 가능한가? | 가능합니다. 요청/자원 등록 후 AI 분석은 백그라운드로 진행되며, 즉시 규칙 기반으로 매칭·확정할 수 있습니다 |
+
+---
+
+## 9. 개발 · 테스트 · 배포 패키징
+
+### 프로젝트 구조
+
+```text
 backend/app/
-  matching/   context(사전 집계) · eligibility(제외 사유) · scoring(5요소) · engine(후보) · optimizer(flow/greedy)
-  services/   allocation(초안·확정·낙관적 잠금) · autopilot · settings · audit · backup
-  ai/         ollama_client · schemas(enum) · enrich · assist(설명·명령·헤더) · queue(직렬 큐+SSE) · fallback_rules · prompts/
+  matching/   context(사전 집계) · eligibility(제외 사유·쿨다운) · scoring(5요소) · engine(후보·미리보기) · optimizer(순수 Python Min-Cost Flow/Greedy)
+  services/   allocation(초안·확정·낙관적 잠금) · autopilot · catalog(기준 정보) · dashboard · settings · audit · backup
+  ai/         ollama_client · schemas(enum) · enrich · assist(설명·명령·헤더) · queue(직렬 큐+SSE) · vectors(표준라이브러리 float32) · fallback_rules · prompts/
   io/         excel_import(이관 리포트) · excel_export
-  api/        board · manage · data_io · ai_routes · system
-frontend/src/features/  board(dnd-kit) · registry(등록/관리) · review · dashboard · settings
-legacy/       기존 단일 HTML 보존     data/  테스트 엑셀 3종     var/  DB·백업(저장소 제외)
+  api/        board · manage(persons/requests/resources/allocations) · catalog · branding · data_io · ai_routes · system · serializers
+  db/         models · session · migrations · kv
+frontend/src/
+  components/ ui(공용 컨트롤·Gauge·QtyStepper·StepBadge) · PersonFields · Explain · OverrideDialog · CommandPalette · icons · Toasts · ErrorBoundary
+  features/   dashboard · intake(PersonPanel·PersonSummaryCard·RequestComposer·ResourceMatcher·MatchResourceCard·IntakeDock)
+              board(BoardPage·BoardFilters·DeckCard·PersonCard·Tray·AutopilotPanel·StickerDialog)
+              registry(RegistryPage·RegistryEditors·RegistryTables·IntakeForms) · review · settings(RulesPanel·CatalogPanel·SystemPanel)
+docs/         USER_GUIDE.md · BUILD_PLAN.md · IMPLEMENTATION_PLAN.md · screenshots/
+data/         테스트 엑셀 3종 (대상자 120 · 자원 40 · 배부 80)
 ```
 
-## 개발
-```
+### 개발 및 테스트 명령
+
+```bat
+:: 백엔드 개발 의존성 설치 및 전체 테스트 (Ollama 불필요)
 cd backend
-.venv\Scripts\python -m pytest                          # 전체 테스트 (Ollama 불필요)
-.venv\Scripts\python -m pytest -m live tests/test_ai_eval.py -s   # 실제 모델 정확도 평가
-.venv\Scripts\python -m app.cli import ..\data\*.xlsx   # 엑셀 이관 + 리포트
-cd ..\frontend && npm run dev                           # 개발 서버(5173, /api 는 8000 으로 프록시)
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest
+
+:: 실제 Ollama 모델 정확도 평가 (선택)
+.venv\Scripts\python -m pytest -m live tests/test_ai_eval.py -s
+
+:: 프런트엔드 개발 서버 / 테스트 / 빌드
+cd ..\frontend
+npm run dev          :: http://127.0.0.1:5173 (/api → 8000 프록시)
 npm test && npm run build
 ```
-환경변수: `HAPPY_DATA_DIR` `HAPPY_DB` `HAPPY_AI=0`(AI 끄기) `HAPPY_OLLAMA_URL` `HAPPY_LLM_MODEL` `HAPPY_EMBED_MODEL` `HAPPY_TODAY=YYYY-MM-DD`
+
+### 배포 패키지 생성
+
+```bat
+powershell -ExecutionPolicy Bypass -File package_release.ps1
+```
+
+실행 시 프런트엔드 프로덕션 빌드와 백엔드 테스트를 자동 검증한 뒤, 런타임 필수 파일만 추린 배포 폴더(`release\sharing_happiness\`)와 압축 파일(`release\sharing_happiness_deploy.zip`)을 생성합니다.
+
+### 주요 환경변수
+
+`HAPPY_DATA_DIR` · `HAPPY_DB` · `HAPPY_BACKUP_DIR` · `HAPPY_BACKUP_KEEP` · `HAPPY_FRONTEND_DIST` · `HAPPY_AI=0`(AI 비활성) · `HAPPY_OLLAMA_URL` · `HAPPY_LLM_MODEL` · `HAPPY_EMBED_MODEL` · `HAPPY_TODAY=YYYY-MM-DD`

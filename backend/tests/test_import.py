@@ -80,3 +80,43 @@ def test_field_accepts_blocks_implausible_header_suggestions():
     assert field_accepts("qty", ["3", "10개", 5]) and field_accepts("unit_price", ["1,200", 3000])
     assert not field_accepts("unit_price", ["많음", "적음"])
     assert field_accepts("name", memo) and field_accepts("qty", [None, ""])      # 문자열 필드·빈 열은 막지 않음
+    assert field_accepts("gender", ["남", "여", "남자", "여성"]) and not field_accepts("gender", memo)
+    assert field_accepts("rrn", ["800101-1234567", "050312-4******"]) and not field_accepts("rrn", memo)
+
+
+def test_parse_rrn_and_imported_test_data_gender(session, imported):
+    from datetime import date
+    import openpyxl
+    from app.codes import parse_rrn
+
+    # 1, 3 → 남 / 2, 4 → 여 및 세기·생년월일 추출 검증
+    assert parse_rrn("581015-1042355") == (date(1958, 10, 15), "남")
+    assert parse_rrn("800606-2078935") == (date(1980, 6, 6), "여")
+    assert parse_rrn("130526-3866228") == (date(2013, 5, 26), "남")
+    assert parse_rrn("070523-4048133") == (date(2007, 5, 23), "여")
+    assert parse_rrn("900101-1******") == (date(1990, 1, 1), "남")
+    assert parse_rrn("0102034123456") == (date(2001, 2, 3), "여")
+    assert parse_rrn("잘못된값") == (None, "")
+
+    # 실제 테스트 엑셀(beneficiaries_test_data.xlsx)의 모든 대상자 120명 성별·생년월일이 주민번호 기준으로 채워졌는지 확인
+    wb = openpyxl.load_workbook(EXCEL["beneficiaries"], data_only=True)
+    ws = wb.active
+    headers = [c.value for c in ws[1]]
+    assert "주민등록번호" in headers
+    rrn_idx = headers.index("주민등록번호")
+    name_idx = headers.index("성명")
+    dist_idx = headers.index("행정동")
+    prot_idx = headers.index("보호구분")
+
+    by_key = {(p.name, p.district, p.protection_class): p for p in session.query(Person).filter_by(history_only=False)}
+    assert len(by_key) == 120
+    seen_digits = set()
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        rrn = str(row[rrn_idx]).strip()
+        digit = rrn.split("-")[1][0]
+        seen_digits.add(digit)
+        expected_gender = "남" if digit in ("1", "3") else "여"
+        p = by_key[(str(row[name_idx]).strip(), str(row[dist_idx]).strip(), str(row[prot_idx]).strip())]
+        assert p.gender == expected_gender
+        assert p.birth_date is not None and p.birth_year == p.birth_date.year
+    assert seen_digits == {"1", "2", "3", "4"}

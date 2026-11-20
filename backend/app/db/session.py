@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
@@ -10,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .. import config
 from .models import Base
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def make_engine(path: Path | str | None = None) -> Engine:
@@ -44,8 +43,3 @@ def init_db(engine: Engine) -> None:
 
 engine: Engine = make_engine()
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
-
-
-def get_session() -> Iterator[Session]:
-    with SessionLocal() as s:
-        yield s

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { api } from '../../api'
-import { Icon, Sparkles } from '../../components/icons'
+import { api } from '../api'
+import { Icon, Sparkles } from './icons'
 
 interface Explanation { text: string; source: 'rule' | 'llm' | 'none'; pending: boolean }
 

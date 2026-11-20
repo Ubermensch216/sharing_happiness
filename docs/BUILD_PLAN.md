@@ -1,7 +1,8 @@
 # 행복나눔 AI 매칭 서비스 — 구축 계획서
 
-> 대상: `sharing_happiness.html` (CRUD 완전판 v3.0.1)을 로컬 LLM(Ollama · gemma4:e2b) 기반 **웹 서비스**로 재구축
-> 작성일: 2026-11-19
+> 대상: `sharing_happiness.html` (CRUD 완전판 v3.0.1)을 로컬 LLM(Ollama · gemma4:e2b) 기반 **웹 서비스**로 재구축  
+> 작성일: 2026-11-19  
+> **현재 구현 현황**: 이 문서는 초기 전략·설계서입니다. 최종 구현·경량화 결과는 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md), 최신 설치·사용법(화면 캡처 포함)은 [README.md](../README.md)와 [USER_GUIDE.md](USER_GUIDE.md)를 참고하세요.
 
 ---
 

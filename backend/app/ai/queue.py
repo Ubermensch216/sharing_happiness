@@ -12,10 +12,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import config
 from ..db.models import Request, Resource
 from . import enrich
-from .ollama_client import OllamaClient, get_client
+from .ollama_client import OllamaClient, active_client
 
 PRIO_USER, PRIO_NEW, PRIO_BULK = 0, 1, 2
 
@@ -54,7 +53,7 @@ broker = EventBroker()
 class AiQueue:
     def __init__(self, session_factory: Callable[[], Session], client_provider: Callable[[], OllamaClient | None] | None = None):
         self.session_factory = session_factory
-        self.client_provider = client_provider or (lambda: get_client() if config.AI_ENABLED else None)
+        self.client_provider = client_provider or active_client
         self._q: asyncio.PriorityQueue | None = None
         self._task: asyncio.Task | None = None
         self._seq = itertools.count()

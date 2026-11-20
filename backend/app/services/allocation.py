@@ -1,6 +1,8 @@
 """초안(draft) 생성·이동·취소와 확정(commit) 트랜잭션."""
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
@@ -10,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import config
 from ..db.models import Allocation, Request, Resource
 from ..matching import eligibility as el
-from ..matching.context import MatchContext
+from ..matching.context import DONE, MatchContext
 from ..matching.engine import evaluate_pair
 from . import audit
 
@@ -30,6 +32,36 @@ class OverrideRequired(AllocationError):
 def _snapshot(res: Resource) -> dict[str, Any]:
     return {"type": res.type, "category": res.category, "description": res.description,
             "donor_name": res.donor.name if res.donor else "", "unit_price": res.unit_price}
+
+
+def recompute_resource_allocated(s: Session, resource_ids: Iterable[int] | None = None) -> None:
+    """확정·배부완료 allocation 합계로 Resource.qty_allocated 를 재계산(불일치 원천 차단)."""
+    ids = list(resource_ids) if resource_ids is not None else None
+    q = select(Allocation.resource_id, Allocation.qty).where(
+        Allocation.status.in_(DONE), Allocation.resource_id.is_not(None))
+    if ids is not None:
+        if not ids:
+            return
+        q = q.where(Allocation.resource_id.in_(ids))
+    sums: dict[int, int] = defaultdict(int)
+    for rid, qty in s.execute(q):
+        sums[rid] += qty
+    res_q = select(Resource).where(Resource.id.in_(ids)) if ids is not None else select(Resource)
+    for r in s.scalars(res_q):
+        r.qty_allocated = sums.get(r.id, 0)
+    s.flush()
+
+
+def sync_request_status(s: Session, req: Request) -> None:
+    """요청에 연결된 확정·배부완료 배부 유형을 기준으로 open/matched/fulfilled 상태를 동기화."""
+    s.flush()
+    covered = {a.type for a in s.scalars(select(Allocation).where(
+        Allocation.request_id == req.id, Allocation.status.in_(DONE)))}
+    if not covered:
+        req.status = "open"
+    else:
+        # 등록 유형 + AI가 추출한 다른 요청 유형까지 모두 충족되면 fulfilled, 일부만이면 matched(계속 후보)
+        req.status = "fulfilled" if el.request_types(req) <= covered else "matched"
 
 
 def create_draft(s: Session, request_id: int, resource_id: int, qty: int = 1, source: str = "manual",
@@ -54,14 +86,13 @@ def create_draft(s: Session, request_id: int, resource_id: int, qty: int = 1, so
         raise OverrideRequired("규칙 예외 사유가 필요합니다", violations)
 
     req, res = ctx.requests[request_id], ctx.resources[resource_id]
-    snap = _snapshot(res)
     a = Allocation(
         resource_id=res.id, request_id=req.id, person_id=req.person_id, qty=qty,
         amount=qty * res.unit_price, status="draft", source=source, score=ev["score"],
         score_breakdown={"factors": ev["factors"], "contrib": ev["contrib"], "chips": ev["chips"],
                          "category_match": ev["category_match"], "cosine": ev["cosine"], "version": config.SCORE_VERSION},
         rule_override_note=rule_override_note.strip(), violations=[v["code"] for v in violations],
-        batch_id=batch_id, month=ctx.month, created_by=actor, **snap,
+        batch_id=batch_id, month=ctx.month, created_by=actor, **_snapshot(res),
     )
     s.add(a)
     s.flush()
@@ -129,6 +160,25 @@ def list_drafts(s: Session, month: str | None = None) -> list[Allocation]:
     return list(s.scalars(q))
 
 
+def _validate_commit_draft(ctx: MatchContext, d: Allocation, req: Request | None, res: Resource | None,
+                           versions: dict[int, int], touched_resources: set[int]) -> list[dict]:
+    if res is None or req is None:
+        return [{"code": "MISSING", "message": "자원 또는 요청이 삭제되었습니다", "overridable": False}]
+    problems: list[dict] = []
+    if d.resource_id in versions and versions[d.resource_id] != res.version and d.resource_id not in touched_resources:
+        problems.append({"code": "VERSION_CONFLICT", "message": "다른 사용자가 이 자원을 변경했습니다. 카드를 다시 계산하세요", "overridable": False})
+    if d.qty > ctx.stock_left(res.id):
+        problems.append({"code": "NO_STOCK", "message": "확정 시점에 재고가 부족합니다", "overridable": False})
+    ctx.month = d.month
+    for v in el.check(ctx, req, res):
+        if v.code in ("NO_STOCK", "REQUEST_DRAFTED", "DUPLICATE_TYPE_DRAFT"):
+            continue
+        if v.overridable and d.rule_override_note.strip():
+            continue
+        problems.append(v.to_dict())
+    return problems
+
+
 def commit(s: Session, draft_ids: list[int] | None = None, month: str | None = None,
            expected_versions: dict[int, int] | None = None, actor: str = "local",
            all_or_nothing: bool = False) -> dict[str, Any]:
@@ -151,24 +201,11 @@ def commit(s: Session, draft_ids: list[int] | None = None, month: str | None = N
     for d in drafts:
         res = ctx.resources.get(d.resource_id) if d.resource_id else None
         req = s.get(Request, d.request_id) if d.request_id else None
-        problems: list[dict] = []
-        if res is None or req is None:
-            problems.append({"code": "MISSING", "message": "자원 또는 요청이 삭제되었습니다", "overridable": False})
-        else:
-            if d.resource_id in versions and versions[d.resource_id] != res.version and d.resource_id not in touched_resources:
-                problems.append({"code": "VERSION_CONFLICT", "message": "다른 사용자가 이 자원을 변경했습니다. 카드를 다시 계산하세요", "overridable": False})
-            if d.qty > ctx.stock_left(res.id):
-                problems.append({"code": "NO_STOCK", "message": "확정 시점에 재고가 부족합니다", "overridable": False})
-            ctx.month = d.month
-            for v in el.check(ctx, req, res):
-                if v.code in ("NO_STOCK", "REQUEST_DRAFTED", "DUPLICATE_TYPE_DRAFT"):
-                    continue
-                if v.overridable and d.rule_override_note.strip():
-                    continue
-                problems.append(v.to_dict())
+        problems = _validate_commit_draft(ctx, d, req, res, versions, touched_resources)
         if problems:
             conflicts.append({"draft_id": d.id, "problems": problems})
             continue
+        assert res is not None and req is not None
         d.status = "confirmed"
         d.confirmed_at = datetime.now()
         d.allocate_date = today
@@ -177,49 +214,35 @@ def commit(s: Session, draft_ids: list[int] | None = None, month: str | None = N
         ctx.add_done(d.person_id, d.type, today, d.amount, res.id, d.qty, d.month)
         ctx.draft_by_person_type.pop((d.person_id, d.type), None)
         confirmed.append(d.id)
-        _update_request_status(s, req)
+        sync_request_status(s, req)
 
     if all_or_nothing and conflicts:
         s.rollback()
         return {"confirmed": [], "conflicts": conflicts, "rolled_back": True}
-    for rid in touched_resources:
-        r = s.get(Resource, rid)
-        r.qty_allocated = sum(a.qty for a in s.scalars(select(Allocation).where(
-            Allocation.resource_id == rid, Allocation.status.in_(("confirmed", "delivered")))))
+    recompute_resource_allocated(s, touched_resources)
     if confirmed:
         audit.log(s, "allocation.commit", "allocation", None, after={"ids": confirmed, "conflicts": len(conflicts)}, actor=actor)
     s.flush()
     return {"confirmed": confirmed, "conflicts": conflicts}
 
 
-def _update_request_status(s: Session, req: Request) -> None:
-    s.flush()
-    covered = {a.type for a in s.scalars(select(Allocation).where(
-        Allocation.request_id == req.id, Allocation.status.in_(("confirmed", "delivered"))))}
-    needed = el.request_types(req)
-    # 등록 유형 + AI가 추출한 다른 요청 유형까지 모두 충족되면 fulfilled, 일부만이면 matched(계속 후보)
-    req.status = "fulfilled" if needed <= covered else "matched"
-
-
 def cancel_confirmed(s: Session, allocation_id: int, reason: str = "", actor: str = "local") -> Allocation:
     a = s.get(Allocation, allocation_id)
-    if a is None or a.status not in ("confirmed", "delivered"):
+    if a is None or a.status not in DONE:
         raise AllocationError("확정된 배부를 찾을 수 없습니다")
     before = {"status": a.status, "resource_id": a.resource_id, "request_id": a.request_id}
     a.status = "cancelled"
     a.rule_override_note = (a.rule_override_note + f" [취소: {reason}]").strip()
     s.flush()
     if a.resource_id:
+        recompute_resource_allocated(s, [a.resource_id])
         r = s.get(Resource, a.resource_id)
-        r.qty_allocated = sum(x.qty for x in s.scalars(select(Allocation).where(
-            Allocation.resource_id == r.id, Allocation.status.in_(("confirmed", "delivered")))))
-        r.version += 1
+        if r is not None:
+            r.version += 1
     if a.request_id:
         req = s.get(Request, a.request_id)
-        others = s.scalars(select(Allocation).where(Allocation.request_id == req.id,
-                                                    Allocation.status.in_(("confirmed", "delivered")))).first()
-        if req.status in ("fulfilled", "matched"):
-            req.status = "matched" if others else "open"
+        if req is not None and req.status in ("fulfilled", "matched"):
+            sync_request_status(s, req)
     audit.log(s, "allocation.cancel", "allocation", a.id, before=before, after={"reason": reason}, actor=actor)
     s.flush()
     return a

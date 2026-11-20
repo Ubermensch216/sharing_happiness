@@ -1,23 +1,47 @@
-"""임베딩 벡터 직렬화(float32 BLOB, L2 정규화)와 코사인 유틸."""
+"""임베딩 벡터 직렬화(float32 BLOB, L2 정규화)와 코사인 유틸 — 순수 표준 라이브러리 구현."""
 from __future__ import annotations
 
-import numpy as np
+import math
+import operator
+import sys
+from array import array
+from collections.abc import Sequence
+
+Vector = array
 
 
-def normalize(vec) -> np.ndarray:
-    v = np.asarray(vec, dtype=np.float32)
-    n = float(np.linalg.norm(v))
-    return v / n if n > 0 else v
+def _to_f32(vec: Sequence[float] | Vector) -> Vector:
+    return vec if isinstance(vec, array) and vec.typecode == "f" else array("f", vec)
 
 
-def to_blob(vec) -> bytes:
-    return normalize(vec).tobytes()
+def normalize(vec: Sequence[float] | Vector) -> Vector:
+    v = _to_f32(vec)
+    n = math.sqrt(sum(map(operator.mul, v, v)))
+    if n > 0.0:
+        inv = 1.0 / n
+        return array("f", (x * inv for x in v))
+    return array("f", v)
 
 
-def from_blob(b: bytes | None) -> np.ndarray | None:
+def dot(a: Vector, b: Vector) -> float:
+    return float(sum(map(operator.mul, a, b)))
+
+
+def to_blob(vec: Sequence[float] | Vector) -> bytes:
+    v = normalize(vec)
+    if sys.byteorder == "big":
+        v.byteswap()
+    return v.tobytes()
+
+
+def from_blob(b: bytes | None) -> Vector | None:
     if not b:
         return None
-    return np.frombuffer(b, dtype=np.float32)
+    v = array("f")
+    v.frombytes(b)
+    if sys.byteorder == "big":
+        v.byteswap()
+    return v
 
 
 def sim_to_need(cos: float) -> float:

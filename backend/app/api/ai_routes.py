@@ -8,16 +8,14 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..ai import assist, enrich
-from ..ai.ollama_client import OllamaError, OllamaUnavailable, get_client
+from ..ai.ollama_client import OllamaError, OllamaUnavailable, active_client, get_client
 from ..db.models import Request, Resource
 from ..io.excel_import import MAPS
 from .deps import get_db
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
-
-def _client():
-    return get_client() if config.AI_ENABLED else None
+MAX_PHOTO_BYTES = 10 * 1024 * 1024
 
 
 @router.get("/status")
@@ -39,22 +37,22 @@ class TextIn(BaseModel):
 async def parse_request(body: TextIn):
     if not body.text.strip():
         raise HTTPException(422, "문장을 입력하세요")
-    return await enrich.parse_request_preview(_client(), body.text, body.type_hint)
+    return await enrich.parse_request_preview(active_client(), body.text, body.type_hint)
 
 
 @router.post("/parse/resource")
 async def parse_resource(body: TextIn):
     if not body.text.strip():
         raise HTTPException(422, "문장을 입력하세요")
-    return await enrich.parse_resource_preview(_client(), body.text)
+    return await enrich.parse_resource_preview(active_client(), body.text)
 
 
 @router.post("/parse/resource-photo")
 async def parse_photo(file: UploadFile = File(...)):
     if not config.AI_ENABLED:
         raise HTTPException(503, "AI 가 꺼져 있습니다")
-    data = await file.read()
-    if len(data) > 10 * 1024 * 1024:
+    data = await file.read(MAX_PHOTO_BYTES + 1)
+    if len(data) > MAX_PHOTO_BYTES:
         raise HTTPException(413, "이미지가 너무 큽니다 (최대 10MB)")
     try:
         return await enrich.parse_resource_photo(get_client(), data)
@@ -68,7 +66,7 @@ class CommandIn(BaseModel):
 
 @router.post("/command")
 async def command(body: CommandIn):
-    return await assist.interpret_command(_client(), body.text)
+    return await assist.interpret_command(active_client(), body.text)
 
 
 class HeaderIn(BaseModel):
@@ -82,7 +80,7 @@ async def map_headers(body: HeaderIn):
         raise HTTPException(422, "kind 는 beneficiaries|resources|allocations")
     fields = sorted(set(MAPS[body.kind].values()))
     unknown = [h for h in body.headers if h not in MAPS[body.kind]]
-    return await assist.suggest_headers(_client(), unknown, fields)
+    return await assist.suggest_headers(active_client(), unknown, fields)
 
 
 @router.get("/explain")

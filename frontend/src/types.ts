@@ -12,14 +12,14 @@ export interface ResourceCardData {
 }
 
 export interface PersonCardData {
-  id: number; person_id: number; name: string; protection_class: string; district: string
+  id: number; person_id: number; name: string; gender?: string; protection_class: string; district: string
   type: TypeCode; type_icon: string; category: string | null; detail: string; wait_days: number; status: string
   ai_status: string; ai_urgency: number | null; ai_tags: string[]; ai_summary: string; ai_needs: { type: TypeCode; category: string; item: string }[]
   review_reason: string; draft_ids: number[]
 }
 
 export interface AllocationData {
-  id: number; resource_id: number | null; request_id: number | null; person_id: number; person_name: string
+  id: number; resource_id: number | null; request_id: number | null; person_id: number; person_name: string; gender?: string
   district: string; protection_class: string; type: TypeCode; type_icon: string; category: string; description: string
   qty: number; unit_price: number; amount: number; status: string; source: 'manual' | 'ai' | 'ai_modified' | 'import'
   score: number | null; chips: Chip[]; reason_text: string; rule_override_note: string; violations: string[]
@@ -45,6 +45,7 @@ export interface CodeTable {
   categories: Record<string, { code: string; label: string }[]>
   protection_classes: string[]
   districts: string[]
+  genders?: string[]
   vulnerability_tags: string[]
 }
 
@@ -66,7 +67,7 @@ export interface AiStatus {
 export interface Page<T> { total: number; page: number; size: number; items: T[] }
 
 export interface PersonItem {
-  id: number; name: string; protection_class: string; district: string
+  id: number; name: string; gender: string; protection_class: string; district: string
   birth_year: number | null; birth_date: string | null; phone: string; household_note: string; history_only: boolean
 }
 
@@ -106,6 +107,7 @@ export interface MatchPreviewItem {
 
 export interface MatchPreviewResponse {
   month: string
+  mode?: 'browse' | 'match'
   matched_types: TypeCode[]
   summary: { eligible: number; overridable: number; total: number }
   items: MatchPreviewItem[]

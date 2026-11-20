@@ -208,12 +208,11 @@ def test_strategy_shifts_weights(session):
 
 
 def test_embedding_similarity_raises_need(session):
-    import numpy as np
     from app.ai.vectors import to_blob
     p1, p2 = f.person(session, "유사"), f.person(session, "무관")
-    r1 = f.request(session, p1, embedding=to_blob(np.array([1.0, 0.0, 0.0])))
-    r2 = f.request(session, p2, embedding=to_blob(np.array([0.0, 1.0, 0.0])))
-    res = f.resource(session, embedding=to_blob(np.array([1.0, 0.0, 0.0])))
+    r1 = f.request(session, p1, embedding=to_blob([1.0, 0.0, 0.0]))
+    r2 = f.request(session, p2, embedding=to_blob([0.0, 1.0, 0.0]))
+    res = f.resource(session, embedding=to_blob([1.0, 0.0, 0.0]))
     by = {x["person_id"]: x["factors"]["need"] for x in candidates_for_resource(ctx_of(session), res.id)}
     assert by[p1.id] > by[p2.id] == pytest.approx(0.6)
 

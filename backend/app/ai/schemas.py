@@ -50,7 +50,7 @@ def resource_photo_schema() -> dict:
     return s
 
 
-def validate_request_analysis(obj: Any, type_hint: str | None = None) -> dict:
+def validate_request_analysis(obj: Any) -> dict:
     """스키마/코드 검증. 잘못된 항목은 버리고, 쓸 수 있는 게 하나도 없으면 ValueError."""
     if not isinstance(obj, dict):
         raise ValueError("객체가 아님")

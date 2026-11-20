@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PROTECTION_STYLE, RESOURCE_COLORS, colorVar } from '../design/tokens'
 import { useTypeMeta } from '../lib/useCodes'
-import { Icon, TypeIcon, X, Check, type LucideIcon } from './icons'
-import type { TypeCode } from '../types'
+import { Icon, TypeIcon, X, Check, Minus, Plus, type LucideIcon } from './icons'
+import type { ResourceCardData, TypeCode } from '../types'
 
 export function TypeChip({ type, label }: { type: TypeCode; label?: string }) {
   const { getType } = useTypeMeta()
@@ -36,6 +36,28 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (key
 
 export function ProtChip({ value }: { value: string }) {
   return <span className={`chip border-transparent ${PROTECTION_STYLE[value] ?? 'bg-[var(--prot-3)] text-[var(--prot-3-fg)]'}`}>{value}</span>
+}
+
+/** 성별 선택: 미선택 / 남 / 여 3단 토글 */
+export function GenderInput({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  const opts = [{ key: '', label: '미선택' }, { key: '남', label: '남' }, { key: '여', label: '여' }]
+  return (
+    <div role="radiogroup" aria-label="성별" className="grid grid-cols-3 gap-1 rounded-xl p-1" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+      {opts.map(o => {
+        const active = (value || '') === o.key
+        return (
+          <button key={o.key || 'none'} type="button" role="radio" aria-checked={active} disabled={disabled}
+            onClick={() => onChange(o.key)}
+            className="btn btn-sm !min-h-8 !border-0 text-xs font-semibold"
+            style={active
+              ? { background: 'var(--surface)', color: 'var(--text)', boxShadow: 'var(--shadow)' }
+              : { background: 'transparent', color: 'var(--muted)' }}>
+            {o.label}
+          </button>
+        )
+      })}
+    </div>
+  )
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | 'xl' }) {
@@ -76,14 +98,62 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="grid place-items-center rounded-xl border border-dashed p-8 text-center" style={{ borderColor: 'var(--line)', color: 'var(--muted)' }}>{children}</div>
 }
 
-export function SectionTitle({ icon, title, count, sub }: { icon: LucideIcon; title: string; count: number; sub?: string }) {
+export function SectionTitle({ icon, title, count, sub, tag: Tag = 'h2', className = '' }: {
+  icon: LucideIcon; title: string; count?: number; sub?: string; tag?: 'h2' | 'h3'; className?: string
+}) {
   return (
-    <h2 className="flex min-h-7 flex-wrap items-center gap-1.5 text-base font-bold">
+    <Tag className={`flex min-h-7 flex-wrap items-center gap-1.5 text-base font-bold ${className}`}>
       <Icon as={icon} size={17} style={{ color: 'var(--sage)' }} />
       <span>{title}</span>
-      <span className="chip">{count}</span>
+      {count !== undefined && <span className="chip">{count}</span>}
       {sub && <span className="text-xs font-normal" style={{ color: 'var(--muted)' }}>{sub}</span>}
-    </h2>
+    </Tag>
+  )
+}
+
+/** 자원 잔여·배부·초안 수량 막대 게이지 */
+export function Gauge({ r }: { r: Pick<ResourceCardData, 'qty_total' | 'qty_allocated' | 'qty_drafted'> }) {
+  const t = Math.max(1, r.qty_total)
+  const a = (r.qty_allocated / t) * 100
+  const d = (r.qty_drafted / t) * 100
+  return (
+    <div className="gauge h-2 w-full overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }} role="img"
+      aria-label={`배부 ${r.qty_allocated}, 초안 ${r.qty_drafted}, 전체 ${r.qty_total}`}>
+      <div className="flex h-full">
+        <i style={{ width: `${a}%`, background: 'var(--sage)' }} />
+        <i style={{ width: `${d}%`, background: 'repeating-linear-gradient(45deg, var(--accent) 0 4px, transparent 4px 8px)' }} />
+      </div>
+    </div>
+  )
+}
+
+/** 수량 증감 스테퍼 */
+export function QtyStepper({ value, min = 1, max, onChange, size = 'sm' }: {
+  value: number; min?: number; max?: number; onChange: (q: number) => void; size?: 'xs' | 'sm' | 'lg'
+}) {
+  const lg = size === 'lg'
+  const xs = size === 'xs'
+  const btnCls = lg ? 'btn' : xs ? 'btn btn-sm !min-h-7 !px-1.5' : 'btn btn-sm'
+  const iconSize = lg ? 16 : xs ? 12 : 14
+  return (
+    <div className={`flex shrink-0 items-center ${lg ? 'justify-center gap-4 py-2' : 'gap-1'}`}>
+      <button type="button" className={btnCls} aria-label="수량 줄이기" disabled={value <= min}
+        onClick={() => onChange(Math.max(min, value - 1))}><Icon as={Minus} size={iconSize} /></button>
+      <span className={lg ? 'text-3xl font-extrabold' : 'w-6 text-center text-sm font-bold'}
+        aria-live={lg ? 'polite' : undefined} aria-label={`수량 ${value}`}>{value}</span>
+      <button type="button" className={btnCls} aria-label="수량 늘리기" disabled={max !== undefined && value >= max}
+        onClick={() => onChange(max !== undefined ? Math.min(max, value + 1) : value + 1)}><Icon as={Plus} size={iconSize} /></button>
+    </div>
+  )
+}
+
+/** 단계 번호 원형 배지 */
+export function StepBadge({ step, done }: { step: number; done: boolean }) {
+  return (
+    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-extrabold"
+      style={{ background: done ? 'var(--sage)' : 'var(--accent)', color: '#fff' }}>
+      {done ? <Icon as={Check} size={13} /> : step}
+    </span>
   )
 }
 

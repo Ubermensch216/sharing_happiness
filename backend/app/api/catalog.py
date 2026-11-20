@@ -1,4 +1,4 @@
-"""기준 정보(행정동·보호구분) 관리 API. 설정 > 기준 정보 화면이 쓴다."""
+"""기준 정보(자원 유형·세부분류·행정동·보호구분) 관리 API. 설정 > 기준 정보 화면이 쓴다."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request as HttpRequest

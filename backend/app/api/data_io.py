@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..ai import assist
-from ..ai.ollama_client import get_client
+from ..ai.ollama_client import active_client
 from ..io import excel_export, excel_import
 from ..services import audit, backup
 from .deps import actor, get_db
@@ -19,12 +19,8 @@ router = APIRouter(prefix="/api/io", tags=["io"])
 MAX_UPLOAD = 20 * 1024 * 1024
 
 
-def _client():
-    return get_client() if config.AI_ENABLED else None
-
-
 async def _read_upload(file: UploadFile) -> bytes:
-    data = await file.read()
+    data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "파일이 너무 큽니다 (최대 20MB)")
     if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):
@@ -43,7 +39,7 @@ async def preview_excel(file: UploadFile = File(...), kind: str | None = Form(No
     except Exception as e:  # noqa: BLE001
         raise HTTPException(422, f"엑셀을 읽을 수 없습니다: {e}") from e
     fields = [f["field"] for f in pv["fields"]]
-    pv["suggestions"] = (await assist.suggest_headers(_client(), pv["unmapped_headers"], fields)) if pv["unmapped_headers"] else \
+    pv["suggestions"] = (await assist.suggest_headers(active_client(), pv["unmapped_headers"], fields)) if pv["unmapped_headers"] else \
         {"source": "none", "suggestions": {}, "unmapped": []}
     cols = pv.pop("column_values", {})
     sug = pv["suggestions"]["suggestions"]

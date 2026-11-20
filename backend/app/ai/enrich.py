@@ -7,15 +7,14 @@ import re
 import time
 from typing import Any
 
-import numpy as np
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..codes import ALL_CATEGORIES, CATEGORIES, CATEGORY_LABELS, TYPES, type_of_category
+from ..codes import ALL_CATEGORIES, CATEGORY_LABELS, TYPES, type_of_category
 from ..db.models import AiJob, Request, Resource
 from . import fallback_rules, prompts, schemas
-from .ollama_client import OllamaClient, OllamaError, OllamaUnavailable
-from .vectors import normalize, to_blob
+from .ollama_client import OllamaClient
+from .vectors import Vector, dot, normalize, to_blob
 
 CONF_REVIEW = 0.6   # 이 미만이면 AI 검토함
 
@@ -29,9 +28,13 @@ def resource_text(res: Resource) -> str:
     return f"{TYPES.get(res.type, res.type)} {res.description}".strip()
 
 
+def _resource_system_prompt() -> str:
+    return prompts.load("resource_v1").replace("{categories}", schemas.categories_text())
+
+
 def _record_job(s: Session, kind: str, entity: str, entity_id: int, inp: str, t0: float,
                 output: Any = None, error: str = "") -> None:
-    """AI 작업 기록. LLM 응답을 받은 뒤 결과 저장과 함께 한 번에 쓴다(응답을 기다리는 동안 DB 쓰기 잠금을 잡지 않기 위해)."""
+    """AI 작업 기록. LLM 응답을 받은 뒤 결과 저장과 함께 한 번에 쓴다(응답 대기 중 DB 쓰기 잠금 방지)."""
     out = "" if output is None else (output if isinstance(output, str) else json.dumps(output, ensure_ascii=False))
     s.add(AiJob(kind=kind, entity=entity, entity_id=entity_id, status="failed" if error else "done",
                 prompt_ver=config.PROMPT_VERSION, input=inp, output=out, error=error,
@@ -39,10 +42,10 @@ def _record_job(s: Session, kind: str, entity: str, entity_id: int, inp: str, t0
 
 
 # ---------------- 라벨 임베딩 캐시(분류 불일치 탐지용) ----------------
-_label_vecs: dict[str, np.ndarray] = {}
+_label_vecs: dict[str, Vector] = {}
 
 
-async def label_vectors(client: OllamaClient) -> dict[str, np.ndarray]:
+async def label_vectors(client: OllamaClient) -> dict[str, Vector]:
     if len(_label_vecs) == len(ALL_CATEGORIES):
         return _label_vecs
     texts = [f"{TYPES[type_of_category(c)]} {CATEGORY_LABELS[c]}" for c in ALL_CATEGORIES]
@@ -52,9 +55,9 @@ async def label_vectors(client: OllamaClient) -> dict[str, np.ndarray]:
     return _label_vecs
 
 
-def nearest_category(vec: np.ndarray, labels: dict[str, np.ndarray], type_code: str | None = None) -> tuple[str, float, float]:
+def nearest_category(vec: Vector, labels: dict[str, Vector], type_code: str | None = None) -> tuple[str, float, float]:
     """(최근접 분류, 코사인, 2위와의 격차). *_ETC 는 '일반 라벨'이라 제외."""
-    sims = sorted(((float(np.dot(vec, lv)), c) for c, lv in labels.items()
+    sims = sorted(((dot(vec, lv), c) for c, lv in labels.items()
                    if not c.endswith("_ETC") and (type_code is None or type_of_category(c) == type_code)), reverse=True)
     if not sims:
         return "", 0.0, 0.0
@@ -71,15 +74,23 @@ async def analyze_request_text(client: OllamaClient | None, text: str, type_hint
             user = f"입력: 등록유형={TYPES.get(type_hint or '', '미지정')} / {text}"
             raw = await client.chat_json([{"role": "system", "content": system}, {"role": "user", "content": user}],
                                          schemas.request_schema())
-            return schemas.validate_request_analysis(raw, type_hint), "llm"
+            return schemas.validate_request_analysis(raw), "llm"
         except Exception:  # noqa: BLE001 - LLM 계층의 어떤 실패도 규칙 폴백으로
             pass
     return fallback_rules.classify_request(text, type_hint), "fallback"
 
 
+async def analyze_resource_text(client: OllamaClient, text: str) -> dict:
+    """자원 설명 텍스트를 LLM으로 구조화·검증."""
+    raw = await client.chat_json(
+        [{"role": "system", "content": _resource_system_prompt()}, {"role": "user", "content": f"입력: {text}"}],
+        schemas.resource_schema(),
+    )
+    return schemas.validate_resource_analysis(raw)
+
+
 async def enrich_request(s: Session, request_id: int, client: OllamaClient | None) -> dict:
-    """요청 1건 분석. 중요: LLM/임베딩을 기다리는 동안에는 DB 트랜잭션을 열어 두지 않는다
-    (SQLite 는 쓰기 잠금이 하나뿐이라, 수 초 걸리는 LLM 호출 중 잠금을 잡으면 사용자의 드롭·확정이 'database is locked' 로 실패한다)."""
+    """요청 1건 분석. LLM/임베딩 대기 중에는 DB 트랜잭션을 열어 두지 않는다(SQLite database is locked 방지)."""
     req = s.get(Request, request_id)
     if req is None:
         return {"status": "missing"}
@@ -131,7 +142,7 @@ async def enrich_resource(s: Session, resource_id: int, client: OllamaClient | N
     if res is None:
         return {"status": "missing"}
     text, desc, category = resource_text(res), res.description, res.category
-    s.commit()                                   # await 동안 DB 를 붙잡지 않음(enrich_request 주석 참고)
+    s.commit()                                   # await 동안 DB 를 붙잡지 않음
     t0 = time.perf_counter()
     status = "fallback"
     try:
@@ -151,10 +162,7 @@ async def enrich_resource(s: Session, resource_id: int, client: OllamaClient | N
             except Exception:  # noqa: BLE001
                 pass
             try:
-                system = prompts.load("resource_v1").replace("{categories}", schemas.categories_text())
-                raw = await client.chat_json([{"role": "system", "content": system},
-                                              {"role": "user", "content": f"입력: {desc}"}], schemas.resource_schema())
-                v = schemas.validate_resource_analysis(raw)
+                v = await analyze_resource_text(client, desc)
                 suggested, confidence, source = v["category"], v["confidence"], "llm"
                 tags, splittable = v["tags"], v["splittable"]
             except Exception:  # noqa: BLE001 - LLM 계층의 어떤 실패도 규칙 폴백으로
@@ -206,10 +214,7 @@ async def parse_resource_preview(client: OllamaClient | None, text: str) -> dict
     out["quantity"] = int(qty.group(1)) if qty else None
     if client is not None and config.AI_ENABLED:
         try:
-            system = prompts.load("resource_v1").replace("{categories}", schemas.categories_text())
-            raw = await client.chat_json([{"role": "system", "content": system}, {"role": "user", "content": f"입력: {text}"}],
-                                         schemas.resource_schema())
-            out.update(schemas.validate_resource_analysis(raw))
+            out.update(await analyze_resource_text(client, text))
             out["source"] = "llm"
         except Exception:  # noqa: BLE001 - LLM 계층의 어떤 실패도 규칙 폴백으로
             pass
@@ -218,13 +223,12 @@ async def parse_resource_preview(client: OllamaClient | None, text: str) -> dict
 
 async def parse_resource_photo(client: OllamaClient, image: bytes) -> dict:
     """기탁 물품 사진/기탁서 → 자원 등록 폼 자동 채움(미리보기). 사용자가 확인 후 저장한다."""
-    system = prompts.load("resource_v1").replace("{categories}", schemas.categories_text())
     user = ("사진 속 기탁 물품/기탁서에 적힌 내용만 읽어 채우세요. 추측하지 마세요.\n"
             "- description: 품목명과 규격(예: '백미 10kg').\n"
             "- quantity: 포대·박스·개·세트·명·건 같은 '개수' 단위로 적힌 수량만. kg·L 같은 무게·용량은 수량이 아니라 description 에 넣습니다.\n"
             "- expires_at: 유통기한을 YYYY-MM-DD 로. 적혀 있지 않으면 빈 문자열.\n"
             "- type/category: description 에 맞는 코드.")
-    raw = await client.chat_json([{"role": "system", "content": system}, {"role": "user", "content": user}],
+    raw = await client.chat_json([{"role": "system", "content": _resource_system_prompt()}, {"role": "user", "content": user}],
                                  schemas.resource_photo_schema(), images=[image], timeout=120)
     v = schemas.validate_resource_analysis({**raw, "tags": raw.get("tags", []), "splittable": raw.get("splittable", True)})
     exp = str(raw.get("expires_at", "") or "")

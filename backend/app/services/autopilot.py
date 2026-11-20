@@ -4,6 +4,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..ai import explain
 from ..db.models import Allocation, ProposalBatch
 from ..matching.context import MatchContext
@@ -16,8 +17,7 @@ from . import audit
 def run(s: Session, month: str | None = None, strategy: float | None = None, resource_ids: list[int] | None = None,
         types: list[str] | None = None, solver: str = "flow", replace_ai_drafts: bool = True,
         actor: str = "local") -> dict:
-    ctx0 = MatchContext.build(s, month=month)
-    month = ctx0.month
+    month = config.default_month(month)
     if replace_ai_drafts:
         old = list(s.scalars(select(Allocation).where(Allocation.status == "draft", Allocation.source == "ai",
                                                       Allocation.month == month)))

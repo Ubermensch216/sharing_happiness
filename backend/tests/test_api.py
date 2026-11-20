@@ -230,6 +230,11 @@ def test_export_roundtrip_reimport(loaded):
         rep = c2.get("/api/io/report").json()
         assert rep["totals"]["requests"] == 120 and rep["totals"]["resources"] == 40 and rep["totals"]["allocations"] == 80
         assert rep["request_status"] == {"open": 52, "fulfilled": 68}
+        # 내보내기 → 재가져오기 후에도 대상자 성별·생년월일 보존 확인
+        reimported_people = c2.get("/api/persons", params={"size": 200}).json()["items"]
+        non_hist = [p for p in reimported_people if not p["history_only"]]
+        assert len(non_hist) == 120
+        assert all(p["gender"] in ("남", "여") and p["birth_date"] for p in non_hist)
     e.dispose()
 
 
@@ -469,6 +474,27 @@ def test_person_birth_date_crud_and_validation(client):
     assert ordered[:2] == ["어르신", "어린이"]
 
 
+def test_person_gender_crud_filter_and_validation(client):
+    p1 = client.post("/api/persons", json={"name": "김철수", "gender": "남자", "protection_class": "기초수급", "district": "가동"})
+    assert p1.status_code == 201 and p1.json()["gender"] == "남"
+    p2 = client.post("/api/persons", json={"name": "이영희", "gender": "여", "protection_class": "차상위", "district": "나동"})
+    assert p2.status_code == 201 and p2.json()["gender"] == "여"
+    assert client.post("/api/persons", json={"name": "오류값", "gender": "기타"}).status_code == 422
+
+    # 수정 및 초기화
+    upd = client.patch(f"/api/persons/{p1.json()['id']}", json={"gender": "여성"})
+    assert upd.status_code == 200 and upd.json()["gender"] == "여"
+    assert client.patch(f"/api/persons/{p1.json()['id']}", json={"gender": "잘못됨"}).status_code == 422
+    clr = client.patch(f"/api/persons/{p1.json()['id']}", json={"gender": ""})
+    assert clr.status_code == 200 and clr.json()["gender"] == ""
+
+    # 요청 생성 시 신규 대상자 성별 저장 + 필터/정렬 확인
+    r = client.post("/api/requests", json={"person": {"name": "박민수", "gender": "남", "district": "가동"}, "type": "MF", "detail": "쌀"})
+    assert r.status_code == 201 and r.json()["gender"] == "남"
+    assert client.get("/api/persons", params={"gender": "남"}).json()["total"] == 1
+    assert client.get("/api/persons", params={"gender": "여"}).json()["total"] == 1
+
+
 def test_dashboard_drilldown_filters(loaded):
     dash = loaded.get("/api/dashboard").json()
     reqs = loaded.get("/api/requests", params={"status": "open,matched"}).json()
@@ -550,3 +576,68 @@ def test_person_summary_and_intake_match_preview(client):
     rice_item = next(x for x in pv_cd["items"] if x["resource"]["id"] == r_rice["id"])
     assert not rice_item["eligible"] and rice_item["overridable"]
     assert any(v["code"] == "COOLDOWN" for v in rice_item["violations"])
+
+    # 4) 대상자·유형 미지정 시 'browse' 모드: 모든 가용 유형을 TYPE_MISMATCH 없이 반환, 유통기한 임박 → 잔여 수량 많은 순 정렬
+    r_exp = client.post("/api/resources", json={
+        "donor": {"name": "빵집", "addr": "중앙동 5번지"},
+        "type": "MF", "category": "MF_GROCERY", "description": "유통임박 식료품", "unit_price": 10000, "qty_total": 2,
+        "expires_at": "2026-11-25",
+    }).json()
+    pv_browse = client.post("/api/match/preview", json={}).json()
+    assert pv_browse["mode"] == "browse"
+    assert pv_browse["summary"]["eligible"] == 3  # MF 2건 + HS 1건 모두 TYPE_MISMATCH 없이 가용
+    assert pv_browse["items"][0]["resource"]["id"] == r_exp["id"]  # 유통기한 임박 최우선
+    assert pv_browse["items"][1]["resource"]["id"] == r_rice["id"]  # 그 다음 잔여 수량 많은 순(4 > 3)
+
+
+def test_request_status_readonly_and_close_reopen(client):
+    p = client.post("/api/persons", json={"name": "최민수", "protection_class": "기초수급", "district": "중앙동"}).json()
+    res_rice = client.post("/api/resources", json={
+        "type": "MF", "category": "MF_RICE", "description": "쌀 10kg", "unit_price": 30000, "qty_total": 3,
+    }).json()
+    # 복합 요청(MF + HS) 생성
+    req = client.post("/api/requests", json={
+        "person_id": p["id"], "type": "MF", "category": "MF_RICE", "detail": "쌀과 난방비 필요",
+        "ai_preview": {
+            "source": "fallback",
+            "needs": [
+                {"type": "MF", "category": "MF_RICE", "item": "쌀"},
+                {"type": "HS", "category": "HS_FUEL", "item": "난방비"},
+            ],
+            "urgency": 4, "tags": [], "summary": "", "confidence": 0.9,
+        },
+    }).json()
+    assert req["status"] == "open"
+
+    # PATCH로 status 직접 수정 불가
+    assert client.patch(f"/api/requests/{req['id']}", json={"status": "fulfilled"}).status_code == 422
+
+    # 초안이 있는 상태에서 종결하면 초안은 자동 해제되고 closed 로 전환
+    draft = client.post("/api/allocations/drafts", json={"request_id": req["id"], "resource_id": res_rice["id"]}).json()
+    closed = client.post(f"/api/requests/{req['id']}/close")
+    assert closed.status_code == 200 and closed.json()["status"] == "closed"
+    assert client.get("/api/board").json()["drafts"] == []
+    # 이미 종결된 요청은 재종결 불가
+    assert client.post(f"/api/requests/{req['id']}/close").status_code == 409
+
+    # 다시 열기: 확정 배부가 없으므로 open 으로 복구
+    reopened = client.post(f"/api/requests/{req['id']}/reopen")
+    assert reopened.status_code == 200 and reopened.json()["status"] == "open"
+    assert client.post(f"/api/requests/{req['id']}/reopen").status_code == 409
+
+    # 일부 배부 확정(MF만) → matched(일부 해결) → 종결 → 다시 열기 시 matched 로 복구
+    d2 = client.post("/api/allocations/drafts", json={"request_id": req["id"], "resource_id": res_rice["id"]}).json()
+    client.post("/api/allocations/commit", json={"draft_ids": [d2["id"]]})
+    partial = next(x for x in client.get("/api/requests").json()["items"] if x["id"] == req["id"])
+    assert partial["status"] == "matched"
+
+    assert client.post(f"/api/requests/{req['id']}/close").json()["status"] == "closed"
+    assert client.post(f"/api/requests/{req['id']}/reopen").json()["status"] == "matched"
+
+    # 단일 유형 요청 해결 후에는 종결 불가
+    req_single = client.post("/api/requests", json={"person_id": p["id"], "type": "MF", "detail": "쌀"}).json()
+    d3 = client.post("/api/allocations/drafts", json={
+        "request_id": req_single["id"], "resource_id": res_rice["id"], "rule_override_note": "예외",
+    }).json()
+    client.post("/api/allocations/commit", json={"draft_ids": [d3["id"]]})
+    assert client.post(f"/api/requests/{req_single['id']}/close").status_code == 409

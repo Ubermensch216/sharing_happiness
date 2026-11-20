@@ -9,15 +9,14 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..codes import TYPES
 from ..db.models import Allocation, Person, Request, Resource
 from ..services import catalog
 
 HEADERS = {
-    "beneficiaries": ["연번", "요청월", "요청일", "성명", "보호구분", "행정동", "요청유형", "세부요청내용", "해결여부"],
+    "beneficiaries": ["연번", "요청월", "요청일", "성명", "성별", "생년월일", "보호구분", "행정동", "요청유형", "세부요청내용", "해결여부"],
     "resources": ["연번", "기탁월", "기탁일", "기탁자성명", "기탁자주소", "기탁자연락처", "자원유형", "자원분류", "자원내용", "단가", "수량", "총액", "유통기한"],
     "allocations": ["연번", "배부월", "배부일", "성명", "보호구분", "행정동", "자원유형", "자원분류", "자원내용", "단가", "수량", "총액", "기탁자성명"],
-    "distribution": ["번호", "성명", "행정동", "보호구분", "자원유형", "자원내용", "수량", "수령 확인(서명)"],
+    "distribution": ["번호", "성명", "성별", "행정동", "보호구분", "자원유형", "자원내용", "수량", "수령 확인(서명)"],
 }
 
 
@@ -31,8 +30,8 @@ def rows_for(s: Session, kind: str, month: str | None = None) -> list[list]:
     if kind == "beneficiaries":
         q = select(Request, Person).join(Person, Person.id == Request.person_id).order_by(Request.id)
         for i, (r, p) in enumerate(s.execute(q), 1):
-            out.append([i, r.month, _iso(r.requested_at), p.name, p.protection_class, p.district, type_names.get(r.type, r.type),
-                        r.detail, "Y" if r.status in ("fulfilled", "closed") else "N"])
+            out.append([i, r.month, _iso(r.requested_at), p.name, p.gender or "", _iso(p.birth_date), p.protection_class, p.district,
+                        type_names.get(r.type, r.type), r.detail, "Y" if r.status in ("fulfilled", "closed") else "N"])
     elif kind == "resources":
         for i, r in enumerate(s.scalars(select(Resource).order_by(Resource.id)), 1):
             d = r.donor
@@ -49,7 +48,7 @@ def rows_for(s: Session, kind: str, month: str | None = None) -> list[list]:
                 out.append([i, a.month, _iso(a.allocate_date), p.name, p.protection_class, p.district, type_names.get(a.type, a.type),
                             a.category, a.description, a.unit_price, a.qty, a.amount, a.donor_name])
             else:
-                out.append([i, p.name, p.district, p.protection_class, type_names.get(a.type, a.type), a.description, a.qty, ""])
+                out.append([i, p.name, p.gender or "", p.district, p.protection_class, type_names.get(a.type, a.type), a.description, a.qty, ""])
     else:
         raise ValueError(f"알 수 없는 종류: {kind}")
     return out
@@ -60,7 +59,7 @@ def build_workbook(s: Session, kinds: list[str], month: str | None = None) -> by
     wb.remove(wb.active)
     titles = {"beneficiaries": "대상자", "resources": "자원", "allocations": "배부현황", "distribution": "배부명단"}
     for kind in kinds:
-        ws = wb.create_sheet(titles[kind] if len(kinds) > 1 else titles[kind])
+        ws = wb.create_sheet(titles[kind])
         ws.append(HEADERS[kind])
         for r in rows_for(s, kind, month):
             ws.append(r)

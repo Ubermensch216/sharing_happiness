@@ -1,16 +1,34 @@
 @import "tailwindcss";
-@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* 오프라인 배포 경량화: Pretendard KS X 1001 서브셋 3종(woff2)만 로컬 번들 (92개 파일 2.82MB → 3개 파일 0.78MB) */
+@font-face {
+  font-family: "Pretendard";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: local("Pretendard Regular"), url("pretendard/dist/web/static/woff2-subset/Pretendard-Regular.subset.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Pretendard";
+  font-weight: 500 600;
+  font-style: normal;
+  font-display: swap;
+  src: local("Pretendard SemiBold"), url("pretendard/dist/web/static/woff2-subset/Pretendard-SemiBold.subset.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Pretendard";
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+  src: local("Pretendard Bold"), url("pretendard/dist/web/static/woff2-subset/Pretendard-Bold.subset.woff2") format("woff2");
+}
 
 :root {
   --bg: #fbf7ef; --surface: #fffdf8; --surface-2: #f4eee1; --line: #e3d9c4; --text: #2c2a26; --muted: #6a6357;
-  /* 팔레트 3색 체계: 따뜻한 중성색(바탕·글자) + 세이지 그린(브랜드·적합·긍정) + 테라코타(주요 행동·주의·경고) + 접근성용 포커스 블루.
-     유형 6색은 폐지하고 아이콘+글자로 구분한다(색만으로 구분하지 않음). 기존 변수 이름은 호환을 위해 같은 값으로 유지. */
+  /* 팔레트 3색 체계: 따뜻한 중성색(바탕·글자) + 세이지 그린(브랜드·적합·긍정) + 테라코타(주요 행동·주의·경고) + 접근성용 포커스 블루 */
   --accent: #c8472f; --accent-fg: #ffffff; --accent-soft: #fbe3dc; --sage: #4f7d59; --sage-soft: #dfeee2;
   --warn: #a8402a; --danger: #a8402a; --focus: #1d5fa8;
-  --t-MF: #5b5448; --t-MF-bg: var(--surface-2); --t-HS: #5b5448; --t-HS-bg: var(--surface-2); --t-CS: #5b5448; --t-CS-bg: var(--surface-2);
-  --t-ES: #5b5448; --t-ES-bg: var(--surface-2); --t-MD: #5b5448; --t-MD-bg: var(--surface-2); --t-OS: #5b5448; --t-OS-bg: var(--surface-2);
+  --t-fg: #5b5448; --t-bg: var(--surface-2);
   /* 자원 카드 표시 색(사용자 선택용 8색 + 기본). 채도를 낮춘 같은 톤으로 맞춰 어떤 조합에서도 어색하지 않게 한다. */
   --c-default: #cbbfa6; --c-sage: #4f7d59; --c-clay: #c0553a; --c-amber: #c28a2b; --c-sky: #4a86ad;
   --c-indigo: #5b67a8; --c-plum: #8a5a85; --c-rose: #c4687a; --c-slate: #6f7a83;
@@ -23,8 +41,7 @@
   --bg: #1b1916; --surface: #25221e; --surface-2: #2f2b26; --line: #433d34; --text: #f0ebe1; --muted: #b3a995;
   --accent: #ef7a62; --accent-fg: #1b1916; --accent-soft: #4a2a22; --sage: #8fc09a; --sage-soft: #26382b;
   --warn: #ef7a62; --danger: #ef7a62; --focus: #8fb9ee;
-  --t-MF: #cfc6b3; --t-MF-bg: var(--surface-2); --t-HS: #cfc6b3; --t-HS-bg: var(--surface-2); --t-CS: #cfc6b3; --t-CS-bg: var(--surface-2);
-  --t-ES: #cfc6b3; --t-ES-bg: var(--surface-2); --t-MD: #cfc6b3; --t-MD-bg: var(--surface-2); --t-OS: #cfc6b3; --t-OS-bg: var(--surface-2);
+  --t-fg: #cfc6b3; --t-bg: var(--surface-2);
   --c-default: #5a5348; --c-sage: #8fc09a; --c-clay: #ef7a62; --c-amber: #e0b25a; --c-sky: #7fb4d8;
   --c-indigo: #9aa6e0; --c-plum: #c49ac0; --c-rose: #e591a1; --c-slate: #a3acb4;
   --prot-1: #5a2f25; --prot-1-fg: #ffc2b3; --prot-2: #3f2822; --prot-2-fg: #f0a995; --prot-3: #2f2b26; --prot-3-fg: #cfc6b3;
@@ -38,7 +55,7 @@ html[data-scale="0"] { font-size: 14.5px; }
 html[data-scale="2"] { font-size: 18.5px; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
-  font-family: "Pretendard Variable", Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased; word-break: keep-all;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -61,7 +78,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 textarea.input { padding: .6rem .75rem; }
 /* 주 메뉴: 5칸 동일 폭. 중간 화면에서는 3열, 좁은 화면에서는 2열로 접는다. */
 .main-nav { display: grid; grid-template-columns: repeat(5, minmax(7.4rem, 8.8rem)); gap: .25rem; }
-/* 메뉴 이름 글자는 기존(.875rem)보다 30% 크게 */
 .main-nav .btn { width: 100%; min-height: 40px; padding: 0 .45rem; white-space: nowrap; font-size: 1.1rem; }
 @media (max-width: 900px) { .main-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; } }
 @media (max-width: 560px) { .main-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; } }
@@ -72,14 +88,13 @@ textarea.input { padding: .6rem .75rem; }
 @keyframes ai-pulse { 50% { text-shadow: 0 0 2px color-mix(in srgb, var(--sage) 30%, transparent); opacity: .65; } }
 /* 헤더 기관명(설정에서 등록). 시스템명보다 한 단계 낮은 위계의 보조 텍스트 */
 .org-name { font-size: 1.125rem; font-weight: 700; color: var(--sage); white-space: nowrap; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
-/* 목록 툴바: 검색 · 상태 선택 · 버튼을 한 행에 둔다. .input 의 width:100% 가 유틸리티 클래스보다 우선하므로 여기서 덮어쓴다.
-   검색칸이 남는 폭을 쓰고, 버튼 묶음은 오른쪽 끝에 붙는다. 아주 좁은 화면에서만 줄바꿈한다. */
+/* 목록 툴바: 검색 · 상태 선택 · 버튼을 한 행에 둔다. */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .toolbar .input { min-height: 36px; width: auto; }
 .toolbar .toolbar-search { flex: 1 1 14rem; max-width: 24rem; min-width: 0; }
 .toolbar select.input { flex: none; width: 9rem; }
 .toolbar-actions { display: flex; flex: none; align-items: center; gap: .5rem; margin-left: auto; }
-/* 헤더 월 선택: 제목(1.6875rem)의 80% 크기, 세이지 색 글씨만. 테두리·배경·달력 아이콘 없음(클릭 시 달력이 열리고, 호버 시 밑줄로 표시) */
+/* 헤더 월 선택: 세이지 색 글씨만. 클릭 시 달력이 열리고 호버 시 밑줄 표시 */
 .month-picker { font-size: 1.35rem; font-weight: 800; letter-spacing: -.01em; line-height: 1.25; width: auto; cursor: pointer;
   padding: 0; border: 0; background: transparent; color: var(--sage); text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .month-picker:hover { text-decoration: underline; }
@@ -109,8 +124,6 @@ textarea.input { padding: .6rem .75rem; }
 @keyframes pop { 0% { transform: scale(.4) translateY(-16px); opacity: 0 } 70% { transform: scale(1.12) } 100% { transform: scale(1); opacity: 1 } }
 @keyframes appear { from { opacity: 0; transform: translateY(8px) scale(.97) } to { opacity: 1; transform: none } }
 @keyframes fall { to { transform: translateY(105vh) rotate(540deg); opacity: .9 } }
-@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent) } 100% { box-shadow: 0 0 0 12px transparent } }
-.pulse { animation: pulse-ring 1.4s infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
@@ -121,10 +134,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
 table.tbl th { text-align: left; font-weight: 700; padding: .55rem .6rem; background: var(--surface-2); position: sticky; top: 0; border-bottom: 1px solid var(--line); }
 table.tbl td { padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 
-/* 자원 덱 상단 고정 패널: 아래로 스크롤되는 카드가 패널 밑에 깔려 있음을 깊은 그늘(그림자)로 명확히 보여 준다 */
+/* 자원 덱 상단 고정 패널: 아래로 스크롤되는 카드가 패널 밑에 깔려 있음을 깊은 그늘로 표시 */
 @media (min-width: 1024px) {
   .deck-pinned { position: sticky; top: 0; z-index: 10; pointer-events: none;
-    /* 상단 둥근 모서리 뒤로 스크롤 카드가 비치지 않게 위쪽만 바탕색으로 가리고, 아래쪽은 투명하게 두어 그림자가 카드 위에 바로 드리우게 한다 */
     background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(100% - 14px), transparent calc(100% - 14px)); }
   .deck-pinned::after { content: ""; position: absolute; left: 0; right: 0; top: calc(100% - 6px); height: 34px;
     pointer-events: none; z-index: 0; opacity: 0; transition: opacity .18s ease-out;

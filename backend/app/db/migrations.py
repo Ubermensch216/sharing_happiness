@@ -23,9 +23,17 @@ def _add_person_birth_date(s: Session) -> None:
         s.execute(text("ALTER TABLE person ADD COLUMN birth_date DATE"))
 
 
+def _add_person_gender(s: Session) -> None:
+    """v4: 대상자 성별 컬럼."""
+    cols = {row[1] for row in s.execute(text("PRAGMA table_info(person)"))}
+    if "gender" not in cols:
+        s.execute(text("ALTER TABLE person ADD COLUMN gender VARCHAR(10) NOT NULL DEFAULT ''"))
+
+
 MIGRATIONS: list[tuple[int, Callable[[Session], None]]] = [
     (2, _add_resource_color),
     (3, _add_person_birth_date),
+    (4, _add_person_gender),
 ]
 
 

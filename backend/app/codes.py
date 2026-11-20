@@ -1,6 +1,9 @@
 """유형/세부분류 코드표 (legacy/sharing_happiness.html 의 CODES 를 그대로 이관)와 키워드 사전."""
 from __future__ import annotations
 
+import re
+from datetime import date
+
 TYPES: dict[str, str] = {
     "MF": "식사식품지원",
     "HS": "주거관련지원",
@@ -57,6 +60,53 @@ CATEGORY_LABELS: dict[str, str] = {
 PROTECTION_CLASSES = ["기초수급", "차상위", "일반"]
 PROTECTION_WEIGHT = {"기초수급": 1.0, "차상위": 0.6, "일반": 0.3}
 
+GENDERS = ("남", "여")
+_GENDER_ALIASES = {
+    "남": "남", "남자": "남", "남성": "남", "M": "남", "MALE": "남",
+    "여": "여", "여자": "여", "여성": "여", "F": "여", "FEMALE": "여",
+}
+_RRN_RE = re.compile(r"^(\d{2})(\d{2})(\d{2})-?([0-9])(?:[\d*]{6})?$")
+
+
+def normalize_gender(value) -> str:
+    """'남'/'남자'/'남성'/'M' → '남', '여'/'여자'/'여성'/'F' → '여'. 알 수 없거나 비어 있으면 ''."""
+    if value is None:
+        return ""
+    raw = str(value).strip()
+    if not raw:
+        return ""
+    return _GENDER_ALIASES.get(raw.upper(), "")
+
+
+def parse_rrn(value) -> tuple[date | None, str]:
+    """한국 주민등록번호(예: 540315-1042817, 030821-4******)에서 (생년월일, 성별) 추출.
+
+    뒷자리 첫 숫자 규칙:
+    - 1, 3, 5, 7, 9 → 남 / 2, 4, 6, 8, 0 → 여
+    - 1, 2, 5, 6 → 1900년대 / 3, 4, 7, 8 → 2000년대 / 9, 0 → 1800년대
+    """
+    if value is None:
+        return None, ""
+    raw = str(value).strip().replace(" ", "")
+    if not raw:
+        return None, ""
+    m = _RRN_RE.match(raw)
+    if not m:
+        return None, ""
+    yy, mm, dd, g = int(m[1]), int(m[2]), int(m[3]), m[4]
+    gender = "남" if g in ("1", "3", "5", "7", "9") else "여"
+    century = 1900 if g in ("1", "2", "5", "6") else (2000 if g in ("3", "4", "7", "8") else 1800)
+    year = century + yy
+    bd: date | None = None
+    try:
+        cand = date(year, mm, dd)
+        if 1900 <= cand.year and cand <= date.today():
+            bd = cand
+    except ValueError:
+        bd = None
+    return bd, gender
+
+
 VULNERABILITY_TAGS = ["독거", "고령", "장애", "아동", "한부모", "질병", "실직", "긴급위기"]
 
 _TYPE_ALIASES = {
@@ -83,12 +133,6 @@ def normalize_type(value) -> str:
 
 def type_of_category(category: str | None) -> str:
     return category.split("_", 1)[0] if category and "_" in category else ""
-
-
-def is_valid_category(category: str | None, type_code: str | None = None) -> bool:
-    if category not in ALL_CATEGORIES:
-        return False
-    return type_code is None or type_of_category(category) == type_code
 
 
 # 규칙 폴백 분류용 키워드 사전: 세부분류 -> 키워드
@@ -129,13 +173,3 @@ TAG_KEYWORDS: dict[str, list[str]] = {
     "실직": ["실직", "실업", "해고", "무직", "폐업"],
     "긴급위기": ["긴급", "위기", "단전", "단수", "퇴거", "굶"],
 }
-
-
-def code_table() -> dict:
-    """프런트에 내려줄 코드표."""
-    return {
-        "types": [{"code": c, "name": n, "icon": TYPE_ICONS[c]} for c, n in TYPES.items()],
-        "categories": {t: [{"code": c, "label": CATEGORY_LABELS[c]} for c in cs] for t, cs in CATEGORIES.items()},
-        "protection_classes": PROTECTION_CLASSES,
-        "vulnerability_tags": VULNERABILITY_TAGS,
-    }

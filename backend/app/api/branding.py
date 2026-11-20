@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request as HttpRequ
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from ..db.kv import get_setting, set_setting
 from ..db.models import Setting
 from ..services import audit
 from .deps import actor, get_db
@@ -33,22 +34,9 @@ def sniff_image(data: bytes) -> str | None:
     return None
 
 
-def _get(db: Session, key: str, default=None):
-    row = db.get(Setting, key)
-    return default if row is None else row.value
-
-
-def _put(db: Session, key: str, value) -> None:
-    row = db.get(Setting, key)
-    if row is None:
-        db.add(Setting(key=key, value=value))
-    else:
-        row.value = value
-
-
 def _view(db: Session) -> dict:
-    logo = _get(db, "logo")
-    return {"org_name": _get(db, "org_name", "") or "",
+    logo = get_setting(db, "logo")
+    return {"org_name": get_setting(db, "org_name", "") or "",
             "logo_url": f"/api/branding/logo?v={logo['v']}" if logo else None}
 
 
@@ -65,8 +53,8 @@ def branding_put(body: dict, request: HttpRequest, db: Session = Depends(get_db)
     name = " ".join(name.split())          # 앞뒤·중복 공백 정리(줄바꿈 포함)
     if len(name) > MAX_ORG_NAME:
         raise HTTPException(422, f"기관명은 {MAX_ORG_NAME}자 이내로 입력하세요")
-    before = _get(db, "org_name", "")
-    _put(db, "org_name", name)
+    before = get_setting(db, "org_name", "")
+    set_setting(db, "org_name", name)
     audit.log(db, "branding.org_name", "setting", None, before=before, after=name, actor=actor(request))
     db.commit()
     return _view(db)
@@ -80,8 +68,8 @@ async def logo_put(request: HttpRequest, file: UploadFile = File(...), db: Sessi
     mime = sniff_image(data)
     if mime is None:
         raise HTTPException(415, "PNG·JPG·GIF·WEBP 이미지만 등록할 수 있습니다")
-    prev = _get(db, "logo")
-    _put(db, "logo", {"mime": mime, "b64": base64.b64encode(data).decode("ascii"), "v": (prev["v"] + 1) if prev else 1})
+    prev = get_setting(db, "logo")
+    set_setting(db, "logo", {"mime": mime, "b64": base64.b64encode(data).decode("ascii"), "v": (prev["v"] + 1) if prev else 1})
     audit.log(db, "branding.logo", "setting", None, before=bool(prev), after={"mime": mime, "bytes": len(data)}, actor=actor(request))
     db.commit()
     return _view(db)
@@ -99,7 +87,7 @@ def logo_delete(request: HttpRequest, db: Session = Depends(get_db)):
 
 @router.get("/logo")
 def logo_get(v: int = 0, db: Session = Depends(get_db)):
-    logo = _get(db, "logo")
+    logo = get_setting(db, "logo")
     if not logo:
         raise HTTPException(404, "등록된 아이콘이 없습니다")
     try:

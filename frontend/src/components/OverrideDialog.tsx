@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { VIOLATION_LABEL } from '../../design/tokens'
-import { Modal } from '../../components/ui'
-import { Icon, TriangleAlert } from '../../components/icons'
+import { VIOLATION_LABEL } from '../design/tokens'
+import { Modal } from './ui'
+import { Icon, TriangleAlert } from './icons'
 
-/** 규칙 위반 드롭은 거부하지 않고, 사유를 입력하면 예외로 허용한다(감사로그에 기록). */
+/** 규칙 위반 드롭/배정은 거부하지 않고, 사유를 입력하면 예외로 허용한다(감사로그에 기록). */
 export function OverrideDialog({ title, violations, onConfirm, onCancel }: {
   title: string
   violations: { code: string; message: string }[]

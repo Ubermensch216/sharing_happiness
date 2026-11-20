@@ -11,7 +11,7 @@ def test_v1_database_gains_resource_color_column_and_keeps_rows(tmp_path):
     e1 = make_engine(path)
     init_db(e1)                                    # 현재 스키마로 만든 뒤
     e1.dispose()
-    con = sqlite3.connect(path)                    # color · birth_date 컬럼을 떼어 내 v1 상태를 흉내 낸다
+    con = sqlite3.connect(path)                    # color · birth_date · gender 컬럼을 떼어 내 v1 상태를 흉내 낸다
     con.executescript(
         "INSERT INTO person (name, protection_class, district, household_note, phone, history_only)"
         " VALUES ('홍길동','일반','가동','','',0);"
@@ -20,6 +20,7 @@ def test_v1_database_gains_resource_color_column_and_keeps_rows(tmp_path):
         " VALUES ('MF','MF_RICE','백미',0,5,0,'2026-11','none','','[]',1,'','','',0,1);"
         "ALTER TABLE resource DROP COLUMN color;"
         "ALTER TABLE person DROP COLUMN birth_date;"
+        "ALTER TABLE person DROP COLUMN gender;"
         "UPDATE setting SET value='1' WHERE key='schema_version';")
     con.commit()
     con.close()
@@ -28,7 +29,7 @@ def test_v1_database_gains_resource_color_column_and_keeps_rows(tmp_path):
     init_db(e2)                                    # 재시작 = 마이그레이션 실행
     with e2.connect() as c:
         assert c.execute(text("SELECT description, color FROM resource")).all() == [("백미", "")]
-        assert c.execute(text("SELECT name, birth_date FROM person")).all() == [("홍길동", None)]
-        assert c.execute(text("SELECT value FROM setting WHERE key='schema_version'")).scalar() in (3, "3")
+        assert c.execute(text("SELECT name, birth_date, gender FROM person")).all() == [("홍길동", None, "")]
+        assert c.execute(text("SELECT value FROM setting WHERE key='schema_version'")).scalar() in (4, "4")
     init_db(e2)                                    # 두 번 실행해도 안전
     e2.dispose()

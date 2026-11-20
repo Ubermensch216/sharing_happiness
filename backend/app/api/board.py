@@ -12,25 +12,14 @@ from sqlalchemy.orm import Session
 from .. import config
 from ..db.models import Allocation, Person, Request
 from ..matching import eligibility as el
-from ..matching.context import MatchContext
-from ..matching.engine import candidates_for_request, candidates_for_resource
-from ..matching.scoring import effective_weights, request_factors, score_pair
+from ..matching.context import DONE, MatchContext
+from ..matching.engine import candidates_for_request, candidates_for_resource, preview_for_request
 from ..services import allocation as svc
 from ..services import autopilot, backup, catalog
-from ..services.settings import get_settings
 from . import serializers as ser
 from .deps import actor, get_db
 
 router = APIRouter(prefix="/api", tags=["board"])
-
-
-def masked(db: Session, reveal: bool = False) -> bool:
-    """항상 실명 표시. (요구사항: 화면에서 이름을 비식별 처리하지 않는다. 저장된 설정값과 무관하게 False)"""
-    return False
-
-
-def _month(month: str | None) -> str:
-    return month or config.today().strftime("%Y-%m")
 
 
 def _alloc_error(e: svc.AllocationError) -> JSONResponse:
@@ -40,9 +29,8 @@ def _alloc_error(e: svc.AllocationError) -> JSONResponse:
 
 
 @router.get("/board")
-def board(month: str | None = None, reveal: bool = False, db: Session = Depends(get_db)):
-    month = _month(month)
-    mask = masked(db, reveal)
+def board(month: str | None = None, db: Session = Depends(get_db)):
+    month = config.default_month(month)
     ctx = MatchContext.build(db, month=month)
     drafts = svc.list_drafts(db, month)
     by_req: dict[int, list[int]] = defaultdict(list)
@@ -50,21 +38,20 @@ def board(month: str | None = None, reveal: bool = False, db: Session = Depends(
         if a.request_id:
             by_req[a.request_id].append(a.id)
     cat_labels = catalog.category_labels(db)
-    resources = [ser.resource_out(r, mask, ctx, cat_labels=cat_labels) for r in ctx.resources.values()
+    resources = [ser.resource_out(r, ctx, cat_labels=cat_labels) for r in ctx.resources.values()
                  if r.qty_remaining > 0 or ctx.draft_qty_by_resource.get(r.id)]
     completed = sum(1 for r in ctx.resources.values() if r.qty_remaining == 0 and r.qty_total > 0)
     # 정렬: 유통기한 임박 → 재고 많은 순
     resources.sort(key=lambda r: (not r["expiring_soon"], r["expiry_days"] if r["expiry_days"] is not None else 9999, -r["qty_free"]))
-    requests = [ser.request_out(r, ctx.persons[r.person_id], mask, ctx.today, by_req.get(r.id)) for r in ctx.requests.values()]
+    requests = [ser.request_out(r, ctx.persons[r.person_id], ctx.today, by_req.get(r.id)) for r in ctx.requests.values()]
     requests.sort(key=lambda r: (-r["wait_days"], r["id"]))
-    confirmed = list(db.scalars(select(Allocation).where(Allocation.status.in_(("confirmed", "delivered")),
-                                                         Allocation.month == month).order_by(Allocation.id.desc())))
+    confirmed = list(db.scalars(select(Allocation).where(Allocation.status.in_(DONE), Allocation.month == month).order_by(Allocation.id.desc())))
     n_conf, n_open = len(confirmed), len(requests)
     return {
         "month": month, "today": ctx.today.isoformat(),
         "resources": resources, "requests": requests,
-        "drafts": [ser.allocation_out(a, mask) for a in drafts],
-        "confirmed": [ser.allocation_out(a, mask) for a in confirmed[:200]],
+        "drafts": [ser.allocation_out(a) for a in drafts],
+        "confirmed": [ser.allocation_out(a) for a in confirmed[:200]],
         "progress": {"confirmed": n_conf, "drafts": len(drafts), "open_requests": n_open,
                      "percent": round(100 * n_conf / (n_conf + n_open), 1) if (n_conf + n_open) else 0.0,
                      "completed_resources": completed},
@@ -83,7 +70,7 @@ class CandidatesIn(BaseModel):
 def candidates(body: CandidatesIn, db: Session = Depends(get_db)):
     if (body.resource_id is None) == (body.request_id is None):
         raise HTTPException(422, "resource_id 또는 request_id 중 하나만 지정하세요")
-    ctx = MatchContext.build(db, month=_month(body.month))
+    ctx = MatchContext.build(db, month=config.default_month(body.month))
     if body.resource_id is not None:
         if body.resource_id not in ctx.resources:
             raise HTTPException(404, "자원을 찾을 수 없습니다")
@@ -96,6 +83,7 @@ def candidates(body: CandidatesIn, db: Session = Depends(get_db)):
 class MatchPreviewIn(BaseModel):
     request_id: int | None = None
     person_id: int | None = None
+    has_person: bool = False
     protection_class: str = "일반"
     district: str = ""
     type: str = ""
@@ -111,8 +99,7 @@ class MatchPreviewIn(BaseModel):
 @router.post("/match/preview")
 def match_preview(body: MatchPreviewIn, db: Session = Depends(get_db)):
     """요청 등록 전(또는 기존 열린 요청에 대해) 현재 보유 자원 전체의 자격·적합도를 실시간 시뮬레이션."""
-    month = _month(body.month)
-    mask = masked(db, False)
+    month = config.default_month(body.month)
     ctx = MatchContext.build(db, month=month, with_vectors=body.request_id is not None)
     cat_labels = catalog.category_labels(db)
 
@@ -145,40 +132,12 @@ def match_preview(body: MatchPreviewIn, db: Session = Depends(get_db)):
             ai_needs=body.ai_needs or [], ai_urgency=body.ai_urgency, ai_tags=body.ai_tags or [],
         )
 
-    w = effective_weights(ctx.settings, body.strategy)
-    rf = request_factors(ctx, req)
-    items: list[dict] = []
-    for res in ctx.resources.values():
-        if res.qty_remaining <= 0 and not ctx.draft_qty_by_resource.get(res.id):
-            continue
-        violations = el.check(ctx, req, res)
-        sc = score_pair(ctx, req, res, w, rf)
-        res_out = ser.resource_out(res, mask, ctx, cat_labels=cat_labels)
-        items.append({
-            "resource": res_out,
-            "eligible": not violations,
-            "overridable": all(v.overridable for v in violations),
-            "violations": [v.to_dict() for v in violations],
-            **sc,
-        })
-
-    items.sort(key=lambda x: (
-        not x["eligible"],
-        not x["overridable"],
-        -x["score"],
-        not x["resource"]["expiring_soon"],
-        x["resource"]["id"],
-    ))
-    return {
-        "month": ctx.month,
-        "matched_types": sorted(t for t in el.request_types(req) if t),
-        "summary": {
-            "eligible": sum(1 for x in items if x["eligible"]),
-            "overridable": sum(1 for x in items if not x["eligible"] and x["overridable"]),
-            "total": len(items),
-        },
-        "items": items,
-    }
+    has_person = body.request_id is not None or body.person_id is not None or body.has_person
+    browse_mode = (not has_person) and (not el.request_types(req)) and (not (body.detail or "").strip())
+    return preview_for_request(
+        ctx, req, lambda r: ser.resource_out(r, ctx, cat_labels=cat_labels),
+        is_existing_request=body.request_id is not None, browse_mode=browse_mode, strategy=body.strategy,
+    )
 
 
 # ---------------- 초안 ----------------
@@ -204,12 +163,12 @@ class MoveIn(BaseModel):
 def draft_create(body: DraftIn, request: HttpRequest, db: Session = Depends(get_db)):
     try:
         a = svc.create_draft(db, body.request_id, body.resource_id, body.qty, rule_override_note=body.rule_override_note,
-                             month=_month(body.month), actor=actor(request))
+                             month=config.default_month(body.month), actor=actor(request))
     except svc.AllocationError as e:
         db.rollback()
         return _alloc_error(e)
     db.commit()
-    return ser.allocation_out(a, masked(db))
+    return ser.allocation_out(a)
 
 
 @router.patch("/allocations/drafts/{draft_id}")
@@ -220,7 +179,7 @@ def draft_update(draft_id: int, body: DraftPatch, request: HttpRequest, db: Sess
         db.rollback()
         return _alloc_error(e)
     db.commit()
-    return ser.allocation_out(a, masked(db))
+    return ser.allocation_out(a)
 
 
 @router.post("/allocations/drafts/{draft_id}/move")
@@ -231,7 +190,7 @@ def draft_move(draft_id: int, body: MoveIn, request: HttpRequest, db: Session = 
         db.rollback()
         return _alloc_error(e)
     db.commit()
-    return ser.allocation_out(a, masked(db))
+    return ser.allocation_out(a)
 
 
 @router.delete("/allocations/drafts/{draft_id}")
@@ -271,17 +230,17 @@ def cancel(allocation_id: int, request: HttpRequest, reason: str = "", db: Sessi
         db.rollback()
         return _alloc_error(e)
     db.commit()
-    return ser.allocation_out(a, masked(db))
+    return ser.allocation_out(a)
 
 
 @router.post("/allocations/{allocation_id}/deliver")
 def deliver(allocation_id: int, db: Session = Depends(get_db)):
     a = db.get(Allocation, allocation_id)
-    if a is None or a.status not in ("confirmed", "delivered"):
+    if a is None or a.status not in DONE:
         raise HTTPException(404, "확정된 배부를 찾을 수 없습니다")
     a.status = "delivered"
     db.commit()
-    return ser.allocation_out(a, masked(db))
+    return ser.allocation_out(a)
 
 
 # ---------------- 자동 배치 ----------------

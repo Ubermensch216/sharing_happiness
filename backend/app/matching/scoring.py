@@ -10,16 +10,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
-
-from ..ai.vectors import sim_to_need
+from ..ai.vectors import dot, sim_to_need
 from ..codes import PROTECTION_WEIGHT
 from ..db.models import Request, Resource
 from .context import MatchContext
 from .eligibility import request_categories, request_types
 
 FACTORS = ("need", "urgency", "vulnerability", "fairness", "proximity")
-FACTOR_LABEL = {"need": "요청 적합", "urgency": "긴급", "vulnerability": "취약", "fairness": "공평", "proximity": "근접"}
 
 
 def effective_weights(settings: dict, strategy: float | None = None) -> dict[str, float]:
@@ -80,7 +77,7 @@ def need_fit(ctx: MatchContext, req: Request, res: Resource, rf: ReqFactors) -> 
     cos = None
     rv, sv = ctx.req_vec.get(req.id), ctx.res_vec.get(res.id)
     if rv is not None and sv is not None:
-        cos = float(np.dot(rv, sv))
+        cos = dot(rv, sv)
     if cat_match:
         return 1.0, True, cos
     sim = sim_to_need(cos) if cos is not None else 0.0
@@ -96,12 +93,12 @@ def score_pair(ctx: MatchContext, req: Request, res: Resource, weights: dict[str
          "fairness": rf.fairness, "proximity": proximity(ctx, person.district, res)}
     contrib = {k: round(100.0 * weights[k] * x[k], 2) for k in FACTORS}
     total = round(sum(contrib.values()), 2)
-    chips = _chips(ctx, req, res, rf, person.protection_class, x, cat_match, contrib)
+    chips = _chips(rf, person.protection_class, x, cat_match, contrib)
     return {"score": total, "factors": {k: round(v, 3) for k, v in x.items()}, "contrib": contrib,
             "category_match": cat_match, "cosine": None if cos is None else round(cos, 3), "chips": chips}
 
 
-def _chips(ctx, req, res, rf, protection, x, cat_match, contrib) -> list[dict]:
+def _chips(rf: ReqFactors, protection: str, x: dict[str, float], cat_match: bool, contrib: dict[str, float]) -> list[dict]:
     """기여도 상위 3개를 사람이 읽는 설명 칩으로."""
     cand = []
     for k in FACTORS:
@@ -110,7 +107,7 @@ def _chips(ctx, req, res, rf, protection, x, cat_match, contrib) -> list[dict]:
         elif k == "urgency":
             label = f"{rf.wait_days}일 대기"
         elif k == "vulnerability":
-            label = f"{protection}"
+            label = protection
         elif k == "fairness":
             label = "최근 수혜 적음" if x["fairness"] >= 0.7 else "수혜 이력 있음"
         else:

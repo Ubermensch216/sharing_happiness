@@ -1,12 +1,11 @@
 import asyncio
 import hashlib
 
-import numpy as np
 import pytest
 from sqlalchemy.orm import sessionmaker
 
 import app.config as cfg
-from app.ai import assist, enrich, schemas
+from app.ai import assist, enrich, schemas, vectors
 from app.ai.ollama_client import OllamaError, OllamaUnavailable
 from app.ai.queue import AiQueue
 from app.db.models import ExplanationCache, Request, Resource
@@ -20,7 +19,6 @@ class FakeClient:
         self.request_response = None     # dict | Exception | None(기본 응답)
         self.resource_response = None
         self.text_response = "기초수급 대상자로 최근 수혜가 적습니다."
-        self.tool_calls = []
         self.command_response = None     # dict | Exception | None
         self.fail_embed = False
         self.calls = []
@@ -49,18 +47,15 @@ class FakeClient:
             raise self.text_response
         return self.text_response
 
-    async def chat_tools(self, messages, tools, timeout=None):
-        return self.tool_calls
-
     async def embed(self, texts):
         if self.fail_embed:
             raise OllamaUnavailable("down")
         out = []
         for t in texts:
-            v = np.zeros(32, dtype=np.float32)
+            v = [0.01] * 32
             for tok in t.replace(":", " ").split():
-                v[int(hashlib.md5(tok.encode()).hexdigest(), 16) % 32] += 1
-            out.append((v + 0.01).tolist())
+                v[int(hashlib.md5(tok.encode()).hexdigest(), 16) % 32] += 1.0
+            out.append(v)
         return out
 
 
@@ -373,8 +368,8 @@ async def test_live_ollama_health_embed_and_analysis(monkeypatch):
     assert h["ok"] and h["llm_ready"] and h["embed_ready"], h
     v = await c.embed(["쌀이 필요합니다", "백미 10kg"])
     assert len(v) == 2 and len(v[0]) == 1024
-    a = np.array(v[0]) / np.linalg.norm(v[0]); b = np.array(v[1]) / np.linalg.norm(v[1])
-    assert float(a @ b) > 0.4
+    a, b = vectors.normalize(v[0]), vectors.normalize(v[1])
+    assert vectors.dot(a, b) > 0.4
     res, source = await enrich.analyze_request_text(c, "혼자 사는 80대인데 보일러가 고장 나 난방비도 없고 쌀도 떨어졌어요", "HS")
     print("LIVE", source, res)
     assert source == "llm"

@@ -1,11 +1,12 @@
 """자동 배치 최적화.
 
 제약: 자원별 잔여 재고, 사람별 월 최대 잔여, (사람,유형)당 1건, 쿨다운/유통기한 등 자격 필터 통과쌍만.
-- flow  : networkx max_flow_min_cost — 배정 건수를 최대화한 뒤 총점을 최대화(전역 최적)
-- greedy: 희소 자원 우선 탐욕 — flow 실패·미설치 시 폴백. 이미 배정받은 사람 점수에 감쇠(공평 모드)
+- flow  : 순수 파이썬 Min-Cost Max-Flow(Successive Shortest Path + Johnson 포텐셜) — 배정 건수 최대화 후 총점 최대화
+- greedy: 희소 자원 우선 탐욕 — flow 실패 시 폴백. 이미 배정받은 사람 점수에 감쇠(공평 모드)
 """
 from __future__ import annotations
 
+import heapq
 import time
 from dataclasses import dataclass
 
@@ -85,45 +86,116 @@ def solve_greedy(ctx: MatchContext, pairs: list[Pair], fair_decay: float) -> lis
             taken_pt.add((best.person_id, best.type))
             month_used[best.person_id] = month_used.get(best.person_id, 0) + 1
             got[best.person_id] = got.get(best.person_id, 0) + 1
-            by_res[rid] = [p for p in by_res[rid] if p.request_id != best.request_id or p.resource_id != rid]
+            by_res[rid] = [p for p in by_res[rid] if p.request_id != best.request_id]
             left -= 1
     return chosen
 
 
-def solve_flow(ctx: MatchContext, pairs: list[Pair]) -> list[Pair]:
-    import networkx as nx
+def _min_cost_max_flow(n: int, src: int, sink: int, adj: list[list[list[int]]]) -> None:
+    """초기 엣지 비용이 모두 0 이상인 그래프에서 Successive Shortest Path(Dijkstra + 포텐셜)로 최소 비용 최대 유량 계산."""
+    inf = 1 << 60
+    pot = [0] * n
+    while True:
+        dist = [inf] * n
+        prev_v = [-1] * n
+        prev_e = [-1] * n
+        dist[src] = 0
+        pq: list[tuple[int, int]] = [(0, src)]
+        while pq:
+            d, u = heapq.heappop(pq)
+            if d > dist[u]:
+                continue
+            pu = pot[u]
+            for ei, e in enumerate(adj[u]):
+                v, cap, cost, _rev = e
+                if cap <= 0:
+                    continue
+                nd = d + cost + pu - pot[v]
+                if nd < dist[v]:
+                    dist[v] = nd
+                    prev_v[v] = u
+                    prev_e[v] = ei
+                    heapq.heappush(pq, (nd, v))
+        if dist[sink] == inf:
+            break
+        for i in range(n):
+            if dist[i] < inf:
+                pot[i] += dist[i]
+        push = inf
+        v = sink
+        while v != src:
+            u = prev_v[v]
+            cap = adj[u][prev_e[v]][1]
+            if cap < push:
+                push = cap
+            v = u
+        v = sink
+        while v != src:
+            u = prev_v[v]
+            e = adj[u][prev_e[v]]
+            e[1] -= push
+            adj[v][e[3]][1] += push
+            v = u
 
+
+def solve_flow(ctx: MatchContext, pairs: list[Pair]) -> list[Pair]:
+    if not pairs:
+        return []
     cap = int(ctx.settings["max_monthly_allocations"])
     best: dict[tuple[int, int], Pair] = {}   # (resource, person) 당 최고 점수 요청 1개만
     for p in pairs:
         k = (p.resource_id, p.person_id)
         if k not in best or p.score > best[k].score:
             best[k] = p
-    G = nx.DiGraph()
+
+    node_id: dict[tuple, int] = {("S",): 0, ("T",): 1}
+    adj: list[list[list[int]]] = [[], []]
+
+    def nid(key: tuple) -> int:
+        idx = node_id.get(key)
+        if idx is None:
+            idx = len(adj)
+            node_id[key] = idx
+            adj.append([])
+        return idx
+
+    def add_edge(u: int, v: int, capacity: int, cost: int) -> list[int]:
+        fwd = [v, capacity, cost, len(adj[v])]
+        rev = [u, 0, -cost, len(adj[u])]
+        adj[u].append(fwd)
+        adj[v].append(rev)
+        return fwd
+
+    src, sink = 0, 1
     for rid in {p.resource_id for p in best.values()}:
-        G.add_edge("S", ("R", rid), capacity=ctx.stock_left(rid), weight=0)
-    persons = set()
+        stock = ctx.stock_left(rid)
+        if stock > 0:
+            add_edge(src, nid(("R", rid)), stock, 0)
+
+    # 모든 경로가 정확히 R→PT 엣지를 1번 지나므로 (최대 점수 - 점수) >= 0 으로 비용을 이동
+    shift = max((int(round(p.score * 100)) for p in best.values()), default=0)
+    pt_seen: set[tuple[int, str]] = set()
+    persons: set[int] = set()
+    pair_edges: list[tuple[list[int], Pair]] = []
+
     for (rid, pid), p in best.items():
-        pt = ("PT", pid, p.type)
-        G.add_edge(("R", rid), pt, capacity=1, weight=-int(round(p.score * 100)))
-        G.add_edge(pt, ("P", pid), capacity=1, weight=0)
+        r_node = nid(("R", rid))
+        pt_key = ("PT", pid, p.type)
+        pt_node = nid(pt_key)
+        cost = shift - int(round(p.score * 100))
+        pair_edges.append((add_edge(r_node, pt_node, 1, cost), p))
+        if (pid, p.type) not in pt_seen:
+            pt_seen.add((pid, p.type))
+            add_edge(pt_node, nid(("P", pid)), 1, 0)
         persons.add(pid)
+
     for pid in persons:
         left = max(0, cap - ctx.person_month_count(pid))
-        G.add_edge(("P", pid), "T", capacity=left, weight=0)
-    if "S" not in G or "T" not in G:
-        return []
-    # 음수 비용 엣지가 있으므로 (비용 + 상수) 로 이동: 각 경로는 정확히 R→PT 엣지를 1번 지남
-    shift = max((-d["weight"] for _, _, d in G.edges(data=True) if d["weight"] < 0), default=0)
-    for u, v, d in G.edges(data=True):
-        if isinstance(u, tuple) and u[0] == "R" and isinstance(v, tuple) and v[0] == "PT":
-            d["weight"] += shift
-    flow = nx.max_flow_min_cost(G, "S", "T")
-    chosen: list[Pair] = []
-    for (rid, pid), p in best.items():
-        if flow.get(("R", rid), {}).get(("PT", pid, p.type), 0) > 0:
-            chosen.append(p)
-    return chosen
+        if left > 0:
+            add_edge(nid(("P", pid)), sink, left, 0)
+
+    _min_cost_max_flow(len(adj), src, sink, adj)
+    return [p for edge, p in pair_edges if edge[1] == 0]
 
 
 def solve(ctx: MatchContext, pairs: list[Pair], strategy: float, solver: str = "flow") -> tuple[list[Pair], str]:

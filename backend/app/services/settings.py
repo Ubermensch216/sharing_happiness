@@ -3,9 +3,10 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..codes import TYPES
+from ..db.kv import get_setting, set_setting
 from ..db.models import Setting
 from . import catalog
 
@@ -34,7 +35,7 @@ def _normalize_weights(w: dict[str, float]) -> dict[str, float]:
 
 def get_settings(s: Session) -> dict[str, Any]:
     out = copy.deepcopy(DEFAULTS)
-    for row in s.query(Setting).all():
+    for row in s.scalars(select(Setting)):
         if row.key in DEFAULTS:
             out[row.key] = row.value
     out["weights"] = _normalize_weights(out["weights"])
@@ -67,11 +68,7 @@ def update_settings(s: Session, patch: dict[str, Any]) -> dict[str, Any]:
             value = {k: int(v) for k, v in value.items()}
         elif key == "district_adjacency":
             value = [[str(a), str(b)] for a, b in value]
-        row = s.get(Setting, key)
-        if row is None:
-            s.add(Setting(key=key, value=value))
-        else:
-            row.value = value
+        set_setting(s, key, value)
     s.flush()
     return get_settings(s)
 

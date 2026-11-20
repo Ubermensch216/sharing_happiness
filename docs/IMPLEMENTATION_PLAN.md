@@ -141,3 +141,35 @@
 - 이름·연락처는 **실명 그대로 표시**(마스킹 제거). 로그인이 없으므로 LAN 공유 시 같은 망의 누구나 볼 수 있음.
 - 대시보드 브리핑은 규칙 기반 문장(야간 LLM 브리핑은 미구현).
 - 프런트 E2E 자동화(Playwright)는 없고 브라우저 수동 확인으로 대체.
+
+---
+
+## 6. 기능 확장 · 경량화 · 리팩토링 및 배포 패키징 (2026-11-20)
+
+### 6.1 추가된 주요 기능 (5장 이후)
+- **지원 상담 워크벤치 (`frontend/src/features/intake/`)**: 창구 민원 접수 → 기존 대상자 360° 브리핑(월 한도·1년 수혜·쿨다운·진행 중 요청) → 자유 문장 AI 분석 → 보유 자원 실시간 매칭 시뮬레이션(`/api/match/preview`) → 원스톱 등록/초안/즉시 확정/현장 배부완료.
+- **기준 정보 동적 관리 (`/api/catalog`)**: 자원 유형·세부분류(이름·줄임말·아이콘), 보호구분 및 취약도 점수, 행정동 및 인접 행정동 표를 설정 화면에서 CRUD 관리.
+- **기관 브랜딩 (`/api/branding`)**: 헤더 기관 로고(256px PNG 자동 리사이즈, DB 저장) 및 기관명 설정.
+- **대상자 성별·생년월일(주민번호 파싱 포함)** 및 **자원 카드 색상 태그(8색)** 추가.
+
+### 6.2 배포 경량화 결과
+- **백엔드 런타임 의존성 대폭 축소 (`backend/requirements.txt`)**:
+  - `numpy` 제거 → `app/ai/vectors.py` 를 Python 표준 라이브러리 `array('f')` + `math`/`operator` 로 대체(기존 SQLite float32 BLOB 100% 호환).
+  - `networkx` 제거 → `app/matching/optimizer.py` `solve_flow` 를 순수 Python Successive Shortest Path(Dijkstra + Johnson 포텐셜) Min-Cost Max-Flow 로 대체(동일 전역 최적해, 40×120 최적화 통과).
+  - `uvicorn[standard]` → `uvicorn` (불필요한 `websockets`/`watchfiles`/`PyYAML`/`python-dotenv` 제거).
+  - 테스트 전용 `pytest`/`pytest-asyncio` 를 `backend/requirements-dev.txt` 로 분리.
+  - 최종 런타임 패키지 **6종**: `fastapi`, `uvicorn`, `sqlalchemy`, `openpyxl`, `httpx`, `python-multipart`.
+- **프런트엔드 프로덕션 번들 축소 (`frontend/dist`)**:
+  - `pretendard` 다이나믹 서브셋(92개 `.woff2` 파일, 2.82 MB + CSS 55 KB) → KS X 1001 정적 서브셋 3종(`Regular`/`SemiBold`/`Bold`, 0.78 MB + CSS ~0.5 KB)으로 교체.
+  - `Gauge`·`Explain`·`OverrideDialog` 를 `components/` 공용 위치로 이동해 `IntakePage` 로 새어 들어가던 `@dnd-kit/core` (~48 KB) 를 `BoardPage` 청크로 완전 격리(`Explain` 청크 48.7 KB → 2.65 KB).
+  - 미사용 컴포넌트(`RequestForm`), 미사용 CSS 변수·키프레임, 미사용 아이콘 재내보내기 제거.
+  - **총 `frontend/dist` 크기: 3.33 MB (105개 파일) → 1.24 MB (18개 파일, -63%)**.
+
+### 6.3 코드 리팩토링 요약
+- **백엔드**: `api/manage.py`(572줄)를 도메인별 5개 모듈(`manage_common`/`manage_persons`/`manage_requests`/`manage_resources`/`manage_allocations`) + 통합 라우터로 분해, `services/dashboard.py` 및 `matching/engine.py:preview_for_request` 분리, `db/kv.py` 공용 설정 헬퍼·`eligibility.active_cooldown`·`allocation.recompute_resource_allocated`/`sync_request_status`·`excel_import._upsert_person` 중복 제거, `autopilot.run` 중복 `MatchContext.build` 제거, 업로드 크기 제한 사전 적용.
+- **프런트엔드**: `PersonFields`·`QtyStepper`·`StepBadge`·`CategorySelect`·중앙 상태 라벨(`design/tokens.ts`) 공용화, 대형 페이지(`IntakePage`, `PersonPanel`, `ResourceMatcher`, `SettingsPage`, `BoardPage`, `RegistryPage`) 모듈 분해, `IntakePage` 요청 내용 미리보기 250ms 디바운스 및 `BoardPage` 단축키 리스너 의존성 수정.
+
+### 6.4 검증 및 배포 패키징
+- 백엔드 pytest **133개 전체 통과** (`numpy`/`networkx` 의존성 0건), 프런트엔드 Vitest **5개 통과** + `tsc --noEmit` 오류 0 + `vite build` 성공.
+- 브라우저 1440×900 실화면 검증(현황·지원 상담·매칭 보드·등록/관리·AI 검토함·설정 6개 화면 콘솔 오류 0건, 네트워크 오류 0건) 및 매뉴얼용 스크린샷 6종(`docs/screenshots/`) 생성.
+- 재현 가능한 배포 패키징 스크립트(`package_release.ps1`) 작성 및 `release/sharing_happiness_deploy.zip` 생성.

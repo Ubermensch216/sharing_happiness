@@ -1,6 +1,6 @@
 import type { TypeCode } from '../types'
 
-/** 유형은 색이 아니라 아이콘(components/icons.tsx 의 TYPE_ICON) + 글자로 구분한다. */
+/** 유형은 색이 아니라 아이콘(components/icons.tsx) + 글자로 구분한다. */
 export const TYPE_META: Record<string, { name: string; short: string }> = {
   MF: { name: '식사식품지원', short: '식품' },
   HS: { name: '주거관련지원', short: '주거' },
@@ -11,6 +11,8 @@ export const TYPE_META: Record<string, { name: string; short: string }> = {
 }
 export const TYPE_ORDER: TypeCode[] = ['MF', 'HS', 'CS', 'ES', 'MD', 'OS']
 
+export const DEFAULT_PROTECTION_CLASSES = ['기초수급', '차상위', '일반']
+
 /** 자원 카드 색 선택지(백엔드 codes.RESOURCE_COLORS 와 같은 키). 실제 색값은 index.css 의 --c-* */
 export const RESOURCE_COLORS: { key: string; label: string }[] = [
   { key: 'sage', label: '초록' }, { key: 'clay', label: '주황' }, { key: 'amber', label: '황토' }, { key: 'sky', label: '하늘' },
@@ -18,13 +20,22 @@ export const RESOURCE_COLORS: { key: string; label: string }[] = [
 ]
 export const colorVar = (key?: string) => `var(--c-${key && RESOURCE_COLORS.some(c => c.key === key) ? key : 'default'})`
 
-export const typeVar =(t: string) => `var(--t-${t})`
-export const typeBg = (t: string) => `var(--t-${t}-bg)`
-
 export const PROTECTION_STYLE: Record<string, string> = {
   기초수급: 'bg-[var(--prot-1)] text-[var(--prot-1-fg)]',
   차상위: 'bg-[var(--prot-2)] text-[var(--prot-2-fg)]',
   일반: 'bg-[var(--prot-3)] text-[var(--prot-3-fg)]',
+}
+
+export const REQUEST_STATUS_LABEL: Record<string, string> = {
+  open: '대기', matched: '일부 해결', fulfilled: '해결', closed: '담당자 종결',
+}
+
+export const ALLOCATION_STATUS_LABEL: Record<string, string> = {
+  draft: '초안', confirmed: '확정', delivered: '배부완료', cancelled: '취소',
+}
+
+export const STATUS_LABEL: Record<string, string> = {
+  ...REQUEST_STATUS_LABEL, ...ALLOCATION_STATUS_LABEL,
 }
 
 export const VIOLATION_LABEL: Record<string, string> = {

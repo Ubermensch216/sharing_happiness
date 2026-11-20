@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  DndContext, DragOverlay, KeyboardSensor, MeasuringStrategy, PointerSensor, TouchSensor, closestCenter, pointerWithin, useDroppable, useSensor, useSensors,
+  DndContext, DragOverlay, KeyboardSensor, MeasuringStrategy, PointerSensor, TouchSensor, closestCenter, pointerWithin, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragStartEvent,
 } from '@dnd-kit/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../../api'
 import { history } from '../../history'
-import { resourceCode } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { AllocationData, Board, Candidate, PersonCardData, ResourceCardData, TypeCode } from '../../types'
 import { Empty, SectionTitle } from '../../components/ui'
-import { Icon, TypeIcon, User, Lock, PartyPopper, Package, Users } from '../../components/icons'
+import { OverrideDialog } from '../../components/OverrideDialog'
+import { Icon, TypeIcon, User, PartyPopper, Package, Users } from '../../components/icons'
 import { useTypeMeta } from '../../lib/useCodes'
 import { AutopilotPanel } from './AutopilotPanel'
+import { BoardFilters } from './BoardFilters'
 import { DeckCard, DeckCardView } from './DeckCard'
-import { OverrideDialog } from './OverrideDialog'
 import { StickerDialog } from './StickerDialog'
 import { PersonCard, PersonCardView } from './PersonCard'
 import { Tray } from './Tray'
@@ -29,27 +29,12 @@ const collision: CollisionDetection = (args) => {
   return closestCenter(args)
 }
 
-function Lane({ type, shortLabel, count, active, onClick }: { type: TypeCode | ''; shortLabel?: string; count: number; active: boolean; onClick: () => void }) {
-  const drop = useDroppable({ id: type ? `lane-${type}` : 'lane-all', disabled: !type })
-  const label = type ? <><TypeIcon type={type} size={14} />{shortLabel ?? type}</> : '전체'
-  return (
-    <button ref={drop.setNodeRef} onClick={onClick} aria-pressed={active} className="chip min-h-9 px-3 text-sm"
-      title={type ? '자원을 여기에 놓으면 이 유형에서 가장 적합한 사람에게 자동 배정됩니다' : undefined}
-      style={{
-        ...(active ? { background: type ? 'var(--sage-soft)' : 'var(--text)', color: type ? 'var(--sage)' : 'var(--bg)', borderColor: type ? 'var(--sage)' : 'var(--text)' } : {}),
-        ...(drop.isOver ? { outline: '3px solid var(--sage)', transform: 'scale(1.06)' } : {}),
-      }}>
-      {label} <span className="opacity-70">{count}</span>
-    </button>
-  )
-}
-
 type Pending = { title: string; violations: { code: string; message: string }[]; run: (note: string) => Promise<void> } | null
 
 export default function BoardPage() {
   const ui = useUi()
   const qc = useQueryClient()
-  const { codes, types, getType } = useTypeMeta()
+  const { getType } = useTypeMeta()
   const boardQ = useQuery({ queryKey: ['board', ui.month], queryFn: () => api.get<Board>(`/api/board?month=${ui.month}`) })
   const board = boardQ.data
   const [cands, setCands] = useState<{ dir: 'resource' | 'request'; key: number; items: Candidate[] } | null>(null)
@@ -59,11 +44,12 @@ export default function BoardPage() {
   const [busy, setBusy] = useState(false)
   const [, force] = useState(0)
   const dragQty = useRef(1)
-  const frozenOrder = useRef<number[] | null>(null)       // 드래그 중에는 카드 순서를 고정(대상 위치가 밀리지 않게)
+  const frozenOrder = useRef<number[] | null>(null)
   const renderedIds = useRef<number[]>([])
   const [qtyShown, setQtyShown] = useState(1)
   const pinnedRef = useRef<HTMLDivElement>(null)
   const [deckOverlap, setDeckOverlap] = useState(false)
+
   const syncDeckOverlap = useCallback(() => {
     const el = pinnedRef.current
     const next = el?.nextElementSibling
@@ -78,7 +64,6 @@ export default function BoardPage() {
     await qc.invalidateQueries({ queryKey: ['dashboard'] })
   }, [qc])
 
-  // ---------- 후보(적합도) ----------
   const loadCands = useCallback(async (dir: 'resource' | 'request', id: number) => {
     const body = dir === 'resource' ? { resource_id: id, month: ui.month, strategy: ui.strategy } : { request_id: id, month: ui.month, strategy: ui.strategy }
     const out = await api.post<{ items: Candidate[] }>('/api/match/candidates', body)
@@ -102,7 +87,6 @@ export default function BoardPage() {
   const draftBody = (requestId: number, resourceId: number, qty: number, note = '') =>
     ({ request_id: requestId, resource_id: resourceId, qty, rule_override_note: note, month: ui.month })
 
-  /** 규칙 위반(409)이면 사유 입력 다이얼로그를 띄워 재시도, 그 외 오류는 토스트 */
   const withOverride = async (title: string, op: (note: string) => Promise<void>) => {
     try { await op('') } catch (e) {
       if (e instanceof ApiError && e.isOverride) {
@@ -166,13 +150,12 @@ export default function BoardPage() {
     if (q < 1) return
     try {
       const old = a.qty
-      const b = await api.patch<AllocationData>(`/api/allocations/drafts/${a.id}`, { qty: q })
+      await api.patch<AllocationData>(`/api/allocations/drafts/${a.id}`, { qty: q })
       history.push({
         label: `수량 ${old}→${q}`,
         undo: async () => { await api.patch(`/api/allocations/drafts/${a.id}`, { qty: old }); await refresh() },
         redo: async () => { await api.patch(`/api/allocations/drafts/${a.id}`, { qty: q }); await refresh() },
       })
-      void b
       await refresh()
     } catch (e: any) { ui.toast('error', e.message) }
   }
@@ -200,10 +183,9 @@ export default function BoardPage() {
     catch (e: any) { ui.toast('error', e.message) }
   }
 
-  const undo = async () => { setBusy(true); try { const c = await history.undo(); if (c) ui.toast('info', `되돌림: ${c.label}`); await reloadCands() } catch (e: any) { ui.toast('error', `되돌릴 수 없습니다: ${e.message}`) } finally { setBusy(false) } }
-  const redo = async () => { setBusy(true); try { const c = await history.redo(); if (c) ui.toast('info', `다시 적용: ${c.label}`); await reloadCands() } catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) } }
+  const undo = useCallback(async () => { setBusy(true); try { const c = await history.undo(); if (c) ui.toast('info', `되돌림: ${c.label}`); await reloadCands() } catch (e: any) { ui.toast('error', `되돌릴 수 없습니다: ${e.message}`) } finally { setBusy(false) } }, [reloadCands, ui])
+  const redo = useCallback(async () => { setBusy(true); try { const c = await history.redo(); if (c) ui.toast('info', `다시 적용: ${c.label}`); await reloadCands() } catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) } }, [reloadCands, ui])
 
-  // 단축키: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
@@ -212,7 +194,7 @@ export default function BoardPage() {
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
     }
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [undo, redo])
 
   // 드래그 중 수량 조절: 숫자키 1~9 / 마우스 휠
   useEffect(() => {
@@ -258,12 +240,12 @@ export default function BoardPage() {
       }
     } else if (a.kind === 'person') {
       if (overId?.startsWith('resdrop-')) await createDraft(a.id, Number(overId.slice(8)), 1)
-      else ui.set({ focusRequest: a.id, selectedResource: null })       // 사람 → 덱: 그 사람에게 맞는 자원 순으로 재정렬
+      else ui.set({ focusRequest: a.id, selectedResource: null })
     } else if (a.kind === 'draft') {
       const draft = board.drafts.find(d => d.id === a.id)
       if (!draft) return
       if (overId?.startsWith('req-')) await moveDraft(draft, Number(overId.slice(4)))
-      else if (overId === null || overId === 'trash') await deleteDraft(draft)       // 보드 밖으로 던지면 취소
+      else if (overId === null || overId === 'trash') await deleteDraft(draft)
     }
   }
 
@@ -274,7 +256,6 @@ export default function BoardPage() {
     onDragCancel: () => '이동을 취소했습니다',
   }
 
-  // ---------- 필터/정렬 ----------
   const requests = useMemo(() => {
     if (!board) return [] as PersonCardData[]
     const t = ui.filterText.trim()
@@ -284,11 +265,11 @@ export default function BoardPage() {
       (!ui.filterTag || r.ai_tags.includes(ui.filterTag)) &&
       (!t || r.name.includes(t) || r.detail.includes(t) || r.district.includes(t)))
     const fit = (id: number) => candByRequest.get(id)
-    const useFit = candByRequest.size > 0 && (ui.sortBy === 'fit' || ui.sortBy === 'auto')   // 자원을 집으면 적합한 사람이 위로
+    const useFit = candByRequest.size > 0 && (ui.sortBy === 'fit' || ui.sortBy === 'auto')
     if (useFit) rs = [...rs].sort((a, b) => (Number(fit(b.id)?.eligible) - Number(fit(a.id)?.eligible)) || ((fit(b.id)?.score ?? 0) - (fit(a.id)?.score ?? 0)))
     else if (ui.sortBy === 'name') rs = [...rs].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
     else rs = [...rs].sort((a, b) => b.wait_days - a.wait_days)
-    if (frozenOrder.current) {                       // 드래그 중: 시작 시점의 순서를 유지
+    if (frozenOrder.current) {
       const pos = new Map(frozenOrder.current.map((id, i) => [id, i]))
       rs = [...rs].sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9))
     }
@@ -330,7 +311,6 @@ export default function BoardPage() {
         <section aria-label="자원 덱" onScroll={syncDeckOverlap} className="flex min-w-0 flex-col gap-3 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto lg:pr-1">
           <SectionTitle icon={Package} title="자원 덱" count={board.resources.length}
             sub={board.progress.completed_resources > 0 ? `(소진 ${board.progress.completed_resources})` : undefined} />
-          {/* AI 자동 배치: 자원 덱 상단에 고정(덱이 스크롤돼도 항상 보임) */}
           <div ref={pinnedRef} className={`deck-pinned${deckOverlap ? ' overlapping' : ''}`}>
             <AutopilotPanel month={ui.month} selectedResource={ui.selectedResource} onDone={async () => { await refresh(); await reloadCands() }} />
           </div>
@@ -351,49 +331,18 @@ export default function BoardPage() {
           <SectionTitle icon={Users} title="대상자 보드" count={board.requests.length}
             sub={requests.length !== board.requests.length ? `(표시 ${requests.length})` : draftsByReq.size > 0 ? `(배정 ${draftsByReq.size})` : undefined} />
           <div className="min-w-0">
-          {/* 1열: 검색 | 정렬(보호구분·정렬 기준) — 수평 배치, 가운데 옅은 구분 바 */}
-          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <input className="input !min-h-9 min-w-48 flex-1" placeholder="이름·동·내용 검색" aria-label="검색" value={ui.filterText} onChange={e => ui.set({ filterText: e.target.value })} />
-            <span aria-hidden="true" className="hidden h-6 w-px sm:block" style={{ background: 'var(--line)' }} />
-            <div className="flex shrink-0 flex-nowrap items-center gap-2" role="group" aria-label="정렬">
-              <span className="shrink-0 text-xs font-bold" style={{ color: 'var(--muted)' }}>정렬</span>
-              <select className="input !min-h-9 !w-auto" aria-label="보호구분" value={ui.filterProtection} onChange={e => ui.set({ filterProtection: e.target.value })}
-                style={ui.filterProtection ? undefined : { color: 'var(--muted)' }}>
-                {/* 제목 항목: 세부 항목과 구분되도록 옅은 배경 + 흐린 굵은 글씨 */}
-                <option value="" style={{ background: 'var(--surface-2)', color: 'var(--muted)', fontWeight: 700 }}>보호구분</option>
-                {(codes?.protection_classes ?? ['기초수급', '차상위', '일반']).map(c => <option key={c} style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>{c}</option>)}
-              </select>
-              <select className="input !min-h-9 !w-auto" aria-label="정렬 기준" value={ui.sortBy} onChange={e => ui.set({ sortBy: e.target.value as any })}
-                style={ui.sortBy === 'auto' ? { color: 'var(--muted)' } : undefined}>
-                {/* 기본값(자동)은 제목 항목처럼 구분, 나머지는 세부 항목 */}
-                <option value="auto" style={{ background: 'var(--surface-2)', color: 'var(--muted)', fontWeight: 700 }}>자동(적합도 우선)</option>
-                <option value="wait" style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>대기 긴 순</option>
-                <option value="fit" style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>적합도 순</option>
-                <option value="name" style={{ background: 'var(--surface)', color: 'var(--text)', fontWeight: 400 }}>이름 순</option>
-              </select>
-            </div>
-          </div>
-          {/* 2열: 유형 레인 */}
-          <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="유형 레인">
-            <Lane type="" count={laneCount('')} active={!ui.filterType} onClick={() => ui.set({ filterType: '' })} />
-            {types.map(t => <Lane key={t.code} type={t.code} shortLabel={t.short} count={laneCount(t.code)} active={ui.filterType === t.code} onClick={() => ui.set({ filterType: ui.filterType === t.code ? '' : t.code })} />)}
-          </div>
-          {(ui.filterTag || ui.filterText || ui.filterProtection || ui.filterType) && (
-            <p className="mb-2 text-xs" style={{ color: 'var(--muted)' }}>필터 적용 중 {ui.filterTag && <b>#{ui.filterTag} </b>}
-              <button className="underline" onClick={() => ui.set({ filterType: '', filterProtection: '', filterTag: '', filterText: '' })}>모두 해제</button></p>
-          )}
-          {sel && <p className="mb-2 rounded-lg p-2 text-xs" style={{ background: 'var(--surface-2)' }}><TypeIcon type={sel.type} size={14} /> <b>{resourceCode(sel.id)} · {sel.description}</b> 기준 적합도가 표시됩니다. 사람 카드가 <b>초록으로 진하게</b> 빛날수록 적합하며, <Icon as={Lock} size={13} />는 현재 배정할 수 없는 사람입니다. {ui.sortBy === 'wait' || ui.sortBy === 'name' ? <button className="underline" onClick={() => ui.set({ sortBy: 'auto' })}>적합도 순으로 정렬</button> : null}</p>}
-          {noData ? <Empty>데이터가 없습니다. <button className="underline font-bold" onClick={() => ui.set({ page: 'registry', registryTab: 'import' })}>등록/관리 → 엑셀 가져오기</button>로 시작하세요.</Empty>
-            : board.requests.length === 0 && board.progress.confirmed > 0 ? <Empty><Icon as={PartyPopper} size={30} style={{ color: 'var(--sage)' }} /><span className="mt-2 text-lg font-bold">{board.month} 열린 요청을 모두 처리했습니다</span><br />확정 {board.progress.confirmed}건 · <button className="underline" onClick={() => ui.set({ page: 'registry', registryTab: 'allocations' })}>배부 명단 출력하기</button></Empty>
-            : requests.length === 0 ? <Empty>조건에 맞는 사람이 없습니다.</Empty>
-            : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {requests.map(p => (
-                  <PersonCard key={p.id} p={p} cand={candByRequest.get(p.id)} dragging={!!active} focused={ui.focusRequest === p.id}
-                    onFocus={() => ui.set({ focusRequest: ui.focusRequest === p.id ? null : p.id, selectedResource: null })}
-                    stickers={draftsByReq.get(p.id) ?? []} accepted={ui.accepted}
-                    onSticker={a => setEditing(a)} />
-                ))}
-              </div>}
+            <BoardFilters laneCount={laneCount} selectedResource={sel} />
+            {noData ? <Empty>데이터가 없습니다. <button className="underline font-bold" onClick={() => ui.set({ page: 'registry', registryTab: 'import' })}>등록/관리 → 엑셀 가져오기</button>로 시작하세요.</Empty>
+              : board.requests.length === 0 && board.progress.confirmed > 0 ? <Empty><Icon as={PartyPopper} size={30} style={{ color: 'var(--sage)' }} /><span className="mt-2 text-lg font-bold">{board.month} 열린 요청을 모두 처리했습니다</span><br />확정 {board.progress.confirmed}건 · <button className="underline" onClick={() => ui.set({ page: 'registry', registryTab: 'allocations' })}>배부 명단 출력하기</button></Empty>
+              : requests.length === 0 ? <Empty>조건에 맞는 사람이 없습니다.</Empty>
+              : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {requests.map(p => (
+                    <PersonCard key={p.id} p={p} cand={candByRequest.get(p.id)} dragging={!!active} focused={ui.focusRequest === p.id}
+                      onFocus={() => ui.set({ focusRequest: ui.focusRequest === p.id ? null : p.id, selectedResource: null })}
+                      stickers={draftsByReq.get(p.id) ?? []} accepted={ui.accepted}
+                      onSticker={a => setEditing(a)} />
+                  ))}
+                </div>}
           </div>
         </section>
 
