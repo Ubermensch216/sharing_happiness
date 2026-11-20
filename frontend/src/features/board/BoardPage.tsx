@@ -6,12 +6,12 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../../api'
 import { history } from '../../history'
-import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
+import { resourceCode } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { AllocationData, Board, Candidate, PersonCardData, ResourceCardData, TypeCode } from '../../types'
 import { Empty, SectionTitle } from '../../components/ui'
 import { Icon, TypeIcon, User, Lock, PartyPopper, Package, Users } from '../../components/icons'
-import { useCodes } from '../../lib/useCodes'
+import { useTypeMeta } from '../../lib/useCodes'
 import { AutopilotPanel } from './AutopilotPanel'
 import { DeckCard, DeckCardView } from './DeckCard'
 import { OverrideDialog } from './OverrideDialog'
@@ -29,9 +29,9 @@ const collision: CollisionDetection = (args) => {
   return closestCenter(args)
 }
 
-function Lane({ type, count, active, onClick }: { type: TypeCode | ''; count: number; active: boolean; onClick: () => void }) {
+function Lane({ type, shortLabel, count, active, onClick }: { type: TypeCode | ''; shortLabel?: string; count: number; active: boolean; onClick: () => void }) {
   const drop = useDroppable({ id: type ? `lane-${type}` : 'lane-all', disabled: !type })
-  const label = type ? <><TypeIcon type={type} size={14} />{TYPE_META[type].short}</> : '전체'
+  const label = type ? <><TypeIcon type={type} size={14} />{shortLabel ?? type}</> : '전체'
   return (
     <button ref={drop.setNodeRef} onClick={onClick} aria-pressed={active} className="chip min-h-9 px-3 text-sm"
       title={type ? '자원을 여기에 놓으면 이 유형에서 가장 적합한 사람에게 자동 배정됩니다' : undefined}
@@ -49,7 +49,7 @@ type Pending = { title: string; violations: { code: string; message: string }[];
 export default function BoardPage() {
   const ui = useUi()
   const qc = useQueryClient()
-  const codes = useCodes()
+  const { codes, types, getType } = useTypeMeta()
   const boardQ = useQuery({ queryKey: ['board', ui.month], queryFn: () => api.get<Board>(`/api/board?month=${ui.month}`) })
   const board = boardQ.data
   const [cands, setCands] = useState<{ dir: 'resource' | 'request'; key: number; items: Candidate[] } | null>(null)
@@ -62,6 +62,14 @@ export default function BoardPage() {
   const frozenOrder = useRef<number[] | null>(null)       // 드래그 중에는 카드 순서를 고정(대상 위치가 밀리지 않게)
   const renderedIds = useRef<number[]>([])
   const [qtyShown, setQtyShown] = useState(1)
+  const pinnedRef = useRef<HTMLDivElement>(null)
+  const [deckOverlap, setDeckOverlap] = useState(false)
+  const syncDeckOverlap = useCallback(() => {
+    const el = pinnedRef.current
+    const next = el?.nextElementSibling
+    if (!el || !next) return
+    setDeckOverlap(next.getBoundingClientRect().top < el.getBoundingClientRect().bottom + 8)
+  }, [])
 
   useEffect(() => { const l = () => force(n => n + 1); history.listeners.add(l); return () => { history.listeners.delete(l) } }, [])
 
@@ -246,7 +254,7 @@ export default function BoardPage() {
         const type = overId.slice(5)
         const best = (cands?.dir === 'resource' && cands.key === a.id ? cands.items : []).find(c => c.eligible && board.requests.find(r => r.id === c.request_id)?.type === type)
         if (best) await createDraft(best.request_id, a.id, qty)
-        else ui.toast('info', `${TYPE_META[type as TypeCode]?.short ?? ''} 유형에서 이 자원에 적격인 사람이 없습니다`)
+        else ui.toast('info', `${getType(type).short} 유형에서 이 자원에 적격인 사람이 없습니다`)
       }
     } else if (a.kind === 'person') {
       if (overId?.startsWith('resdrop-')) await createDraft(a.id, Number(overId.slice(8)), 1)
@@ -301,6 +309,8 @@ export default function BoardPage() {
     return m
   }, [board])
 
+  useEffect(() => { syncDeckOverlap() }, [syncDeckOverlap, resources.length, ui.focusRequest, ui.selectedResource])
+
   if (boardQ.isLoading) return <p className="p-8 text-center" role="status">보드를 불러오는 중…</p>
   if (boardQ.error || !board) return <Empty>보드를 불러오지 못했습니다. 서버가 실행 중인지 확인하세요.</Empty>
 
@@ -317,11 +327,11 @@ export default function BoardPage() {
       onDragCancel={() => { frozenOrder.current = null; setActive(null) }} measuring={{ droppable: { strategy: MeasuringStrategy.Always } }} accessibility={{ announcements, screenReaderInstructions: { draggable: '스페이스를 눌러 카드를 집고, 방향키로 대상 카드로 이동한 뒤 스페이스로 놓으세요. Esc는 취소입니다.' } }}>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[19rem_minmax(0,1fr)_21rem]">
         {/* 자원 덱 */}
-        <section aria-label="자원 덱" className="flex min-w-0 flex-col gap-3 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto lg:pr-1">
+        <section aria-label="자원 덱" onScroll={syncDeckOverlap} className="flex min-w-0 flex-col gap-3 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto lg:pr-1">
           <SectionTitle icon={Package} title="자원 덱" count={board.resources.length}
             sub={board.progress.completed_resources > 0 ? `(소진 ${board.progress.completed_resources})` : undefined} />
           {/* AI 자동 배치: 자원 덱 상단에 고정(덱이 스크롤돼도 항상 보임) */}
-          <div className="deck-pinned">
+          <div ref={pinnedRef} className={`deck-pinned${deckOverlap ? ' overlapping' : ''}`}>
             <AutopilotPanel month={ui.month} selectedResource={ui.selectedResource} onDone={async () => { await refresh(); await reloadCands() }} />
           </div>
           {foc && <p className="rounded-lg p-2 text-xs" style={{ background: 'var(--sage-soft)' }}><Icon as={User} size={13} /> <b>{foc.name}</b>에게 맞는 순서로 정렬됨 <button className="underline" onClick={() => ui.set({ focusRequest: null })}>해제</button></p>}
@@ -366,13 +376,13 @@ export default function BoardPage() {
           {/* 2열: 유형 레인 */}
           <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="유형 레인">
             <Lane type="" count={laneCount('')} active={!ui.filterType} onClick={() => ui.set({ filterType: '' })} />
-            {TYPE_ORDER.map(t => <Lane key={t} type={t} count={laneCount(t)} active={ui.filterType === t} onClick={() => ui.set({ filterType: ui.filterType === t ? '' : t })} />)}
+            {types.map(t => <Lane key={t.code} type={t.code} shortLabel={t.short} count={laneCount(t.code)} active={ui.filterType === t.code} onClick={() => ui.set({ filterType: ui.filterType === t.code ? '' : t.code })} />)}
           </div>
           {(ui.filterTag || ui.filterText || ui.filterProtection || ui.filterType) && (
             <p className="mb-2 text-xs" style={{ color: 'var(--muted)' }}>필터 적용 중 {ui.filterTag && <b>#{ui.filterTag} </b>}
               <button className="underline" onClick={() => ui.set({ filterType: '', filterProtection: '', filterTag: '', filterText: '' })}>모두 해제</button></p>
           )}
-          {sel && <p className="mb-2 rounded-lg p-2 text-xs" style={{ background: 'var(--surface-2)' }}><TypeIcon type={sel.type} size={14} /> <b>{sel.description}</b> 기준 적합도가 표시됩니다. 사람 카드가 <b>초록으로 진하게</b> 빛날수록 적합하며, <Icon as={Lock} size={13} />는 현재 배정할 수 없는 사람입니다. {ui.sortBy === 'wait' || ui.sortBy === 'name' ? <button className="underline" onClick={() => ui.set({ sortBy: 'auto' })}>적합도 순으로 정렬</button> : null}</p>}
+          {sel && <p className="mb-2 rounded-lg p-2 text-xs" style={{ background: 'var(--surface-2)' }}><TypeIcon type={sel.type} size={14} /> <b>{resourceCode(sel.id)} · {sel.description}</b> 기준 적합도가 표시됩니다. 사람 카드가 <b>초록으로 진하게</b> 빛날수록 적합하며, <Icon as={Lock} size={13} />는 현재 배정할 수 없는 사람입니다. {ui.sortBy === 'wait' || ui.sortBy === 'name' ? <button className="underline" onClick={() => ui.set({ sortBy: 'auto' })}>적합도 순으로 정렬</button> : null}</p>}
           {noData ? <Empty>데이터가 없습니다. <button className="underline font-bold" onClick={() => ui.set({ page: 'registry', registryTab: 'import' })}>등록/관리 → 엑셀 가져오기</button>로 시작하세요.</Empty>
             : board.requests.length === 0 && board.progress.confirmed > 0 ? <Empty><Icon as={PartyPopper} size={30} style={{ color: 'var(--sage)' }} /><span className="mt-2 text-lg font-bold">{board.month} 열린 요청을 모두 처리했습니다</span><br />확정 {board.progress.confirmed}건 · <button className="underline" onClick={() => ui.set({ page: 'registry', registryTab: 'allocations' })}>배부 명단 출력하기</button></Empty>
             : requests.length === 0 ? <Empty>조건에 맞는 사람이 없습니다.</Empty>

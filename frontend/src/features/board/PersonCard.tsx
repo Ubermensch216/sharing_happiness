@@ -1,5 +1,6 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core'
-import { glow, VIOLATION_LABEL, TYPE_META } from '../../design/tokens'
+import { glow, VIOLATION_LABEL } from '../../design/tokens'
+import { useTypeMeta } from '../../lib/useCodes'
 import type { AllocationData, Candidate, PersonCardData } from '../../types'
 import { ProtChip, TypeChip } from '../../components/ui'
 import { Icon, TypeIcon, ChipView, Sparkles, TriangleAlert, Check, Clock, Lock } from '../../components/icons'
@@ -41,6 +42,7 @@ export function PersonCard({ p, cand, dragging, onFocus, stickers, accepted, onS
   p: PersonCardData; cand?: Candidate; dragging: boolean; onFocus: () => void; focused: boolean
   stickers: AllocationData[]; accepted: number[]; onSticker: (a: AllocationData) => void
 }) {
+  const { getType } = useTypeMeta()
   const drop = useDroppable({ id: `req-${p.id}`, data: { kind: 'request', id: p.id } })
   const drag = useDraggable({ id: `p-${p.id}`, data: { kind: 'person', id: p.id } })
   const eligible = cand?.eligible
@@ -50,7 +52,7 @@ export function PersonCard({ p, cand, dragging, onFocus, stickers, accepted, onS
   const reason = cand?.violations[0]
   return (
     <div ref={el => { drop.setNodeRef(el); drag.setNodeRef(el) }} {...drag.attributes} {...drag.listeners}
-      aria-label={`${p.name}, ${p.protection_class}, ${p.district}, ${TYPE_META[p.type]?.short ?? ''} 요청, ${p.wait_days}일 대기${cand ? (eligible ? `, 적합도 ${Math.round(cand.score)}점` : ', 배정 불가') : ''}`}
+      aria-label={`${p.name}, ${p.protection_class}, ${p.district}, ${getType(p.type).short} 요청, ${p.wait_days}일 대기${cand ? (eligible ? `, 적합도 ${Math.round(cand.score)}점` : ', 배정 불가') : ''}`}
       className={`person-card card touch-none select-none p-3 ${dim ? 'dim' : ''} ${overClass} ${drag.isDragging ? 'opacity-40' : ''}`}
       style={{ ['--g' as string]: g, outline: focused ? '3px solid var(--focus)' : undefined }}
       onClick={onFocus}>

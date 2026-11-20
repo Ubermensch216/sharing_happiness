@@ -1,4 +1,4 @@
-export type TypeCode = 'MF' | 'HS' | 'CS' | 'ES' | 'MD' | 'OS'
+export type TypeCode = string
 
 export interface Violation { code: string; message: string; overridable: boolean }
 export interface Chip { key: string; label: string; points: number }
@@ -8,7 +8,7 @@ export interface ResourceCardData {
   donor: { id: number; name: string; district: string } | null
   unit_price: number; qty_total: number; qty_allocated: number; qty_drafted: number; qty_remaining: number; qty_free: number
   expires_at: string | null; expiry_days: number | null; expiring_soon: boolean; expired: boolean
-  version: number; ai_status: string; ai_category: string; review_reason: string; reviewed: boolean
+  version: number; ai_status: string; ai_category: string; ai_category_label?: string; review_reason: string; reviewed: boolean
 }
 
 export interface PersonCardData {
@@ -41,7 +41,7 @@ export interface Candidate {
 }
 
 export interface CodeTable {
-  types: { code: TypeCode; name: string; icon: string }[]
+  types: { code: TypeCode; name: string; short?: string; icon: string }[]
   categories: Record<string, { code: string; label: string }[]>
   protection_classes: string[]
   districts: string[]
@@ -64,3 +64,49 @@ export interface AiStatus {
 }
 
 export interface Page<T> { total: number; page: number; size: number; items: T[] }
+
+export interface PersonItem {
+  id: number; name: string; protection_class: string; district: string
+  birth_year: number | null; birth_date: string | null; phone: string; household_note: string; history_only: boolean
+}
+
+export interface PersonCooldown {
+  type: TypeCode; type_name: string; last_date: string; available_from: string; months_left: number
+}
+
+export interface PersonSummary {
+  person: PersonItem
+  month: string
+  month_count: number
+  max_monthly_allocations: number
+  cooldowns: PersonCooldown[]
+  stats_12m: { count: number; amount: number }
+  open_requests: (PersonCardData & { requested_at?: string | null })[]
+  recent_allocations: AllocationData[]
+}
+
+export interface RequestAiPreview {
+  source: string; type: TypeCode; category: string
+  needs: { type: TypeCode; category: string; item: string }[]
+  urgency: number; tags: string[]; summary: string; confidence: number
+}
+
+export interface MatchPreviewItem {
+  resource: ResourceCardData
+  eligible: boolean
+  overridable: boolean
+  violations: Violation[]
+  score: number
+  factors: Record<string, number>
+  contrib: Record<string, number>
+  category_match: boolean
+  cosine: number | null
+  chips: Chip[]
+}
+
+export interface MatchPreviewResponse {
+  month: string
+  matched_types: TypeCode[]
+  summary: { eligible: number; overridable: number; total: number }
+  items: MatchPreviewItem[]
+}

@@ -1,10 +1,12 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { TYPE_META, PROTECTION_STYLE, RESOURCE_COLORS, colorVar } from '../design/tokens'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { PROTECTION_STYLE, RESOURCE_COLORS, colorVar } from '../design/tokens'
+import { useTypeMeta } from '../lib/useCodes'
 import { Icon, TypeIcon, X, Check, type LucideIcon } from './icons'
 import type { TypeCode } from '../types'
 
 export function TypeChip({ type, label }: { type: TypeCode; label?: string }) {
-  const m = TYPE_META[type] ?? { name: String(type ?? ''), short: String(type ?? '?') }   // 알 수 없는 유형에도 화면이 깨지지 않게
+  const { getType } = useTypeMeta()
+  const m = getType(type)
   return (
     <span className="chip">
       <TypeIcon type={type} size={14} />{label ?? m.short}
@@ -82,6 +84,145 @@ export function SectionTitle({ icon, title, count, sub }: { icon: LucideIcon; ti
       <span className="chip">{count}</span>
       {sub && <span className="text-xs font-normal" style={{ color: 'var(--muted)' }}>{sub}</span>}
     </h2>
+  )
+}
+
+export function calcAge(iso?: string | null): number | null {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null
+  const [y, m, d] = iso.split('-').map(Number)
+  const now = new Date()
+  let age = now.getFullYear() - y
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age -= 1
+  return age >= 0 ? age : null
+}
+
+function daysInMonth(y: number, m: number) {
+  return new Date(y, m, 0).getDate()
+}
+
+function parseBirthDigits(raw: string, allowSixDigit: boolean): { iso?: string; err?: string; sixHint?: string } {
+  const s = raw.trim()
+  if (!s) return { iso: '' }
+  const clean = s.replace(/[.\-/년월일\s]/g, '')
+  if (!/^\d+$/.test(clean)) return { err: '숫자로 입력하세요 (예: 19520315 또는 520315)' }
+
+  let y = 0, m = 0, d = 0
+  if (clean.length === 8) {
+    y = Number(clean.slice(0, 4)); m = Number(clean.slice(4, 6)); d = Number(clean.slice(6, 8))
+  } else if (clean.length === 6) {
+    const yy = Number(clean.slice(0, 2))
+    const fullY = yy <= new Date().getFullYear() % 100 ? 2000 + yy : 1900 + yy
+    const mm = Number(clean.slice(2, 4)), dd = Number(clean.slice(4, 6))
+    const candidate = `${fullY}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`
+    if (!allowSixDigit) return { sixHint: candidate }
+    y = fullY; m = mm; d = dd
+  } else {
+    return allowSixDigit ? { err: '8자리(19520315) 또는 6자리(520315)로 입력하세요' } : {}
+  }
+
+  const maxY = new Date().getFullYear()
+  if (y < 1900 || y > maxY) return { err: `연도는 1900~${maxY}년 사이여야 합니다` }
+  if (m < 1 || m > 12) return { err: '월은 01~12 사이여야 합니다' }
+  if (d < 1 || d > daysInMonth(y, m)) return { err: `${y}년 ${m}월은 ${daysInMonth(y, m)}일까지 있습니다` }
+  const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  const todayIso = new Date().toISOString().slice(0, 10)
+  if (iso > todayIso) return { err: '오늘 이후 날짜는 입력할 수 없습니다' }
+  return { iso }
+}
+
+/** 생년월일 입력: 8자리/6자리 빠른 숫자 입력 + 년·월·일 드롭다운 + 만 나이 실시간 표시 */
+export function BirthDateInput({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  const [text, setText] = useState(value)
+  const [err, setErr] = useState('')
+  const [selY, setSelY] = useState(() => value ? value.slice(0, 4) : '')
+  const [selM, setSelM] = useState(() => value ? String(Number(value.slice(5, 7))) : '')
+  const [selD, setSelD] = useState(() => value ? String(Number(value.slice(8, 10))) : '')
+
+  useEffect(() => {
+    setText(value)
+    setErr('')
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      setSelY(value.slice(0, 4))
+      setSelM(String(Number(value.slice(5, 7))))
+      setSelD(String(Number(value.slice(8, 10))))
+    } else if (!value) {
+      setSelY(''); setSelM(''); setSelD('')
+    }
+  }, [value])
+
+  const nowYear = new Date().getFullYear()
+  const years = Array.from({ length: nowYear - 1909 }, (_, i) => nowYear - i)
+  const maxDay = selY && selM ? daysInMonth(Number(selY), Number(selM)) : 31
+  const age = calcAge(value)
+  const sixPreview = !err ? parseBirthDigits(text, false).sixHint : undefined
+
+  const commitText = (raw: string, allowSix: boolean) => {
+    const res = parseBirthDigits(raw, allowSix)
+    setErr(res.err ?? '')
+    if (res.iso !== undefined) {
+      setText(res.iso)
+      onChange(res.iso)
+    }
+  }
+
+  const pickPart = (y: string, m: string, d: string) => {
+    setErr('')
+    const clampedD = y && m && d ? String(Math.min(Number(d), daysInMonth(Number(y), Number(m)))) : d
+    setSelY(y); setSelM(m); setSelD(clampedD)
+    if (y && m && clampedD) {
+      const iso = `${y}-${m.padStart(2, '0')}-${clampedD.padStart(2, '0')}`
+      const todayIso = new Date().toISOString().slice(0, 10)
+      if (iso > todayIso) { setErr('오늘 이후 날짜는 입력할 수 없습니다'); return }
+      setText(iso); onChange(iso)
+    } else if (!y && !m && !d) {
+      setText(''); onChange('')
+    }
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-2">
+        <input className="input !min-h-10 flex-1 font-mono" inputMode="numeric" disabled={disabled}
+          placeholder="예: 19520315 또는 520315" aria-label="생년월일 빠른 입력"
+          value={text}
+          onChange={e => {
+            const v = e.target.value
+            setText(v)
+            const digits = v.replace(/[.\-/년월일\s]/g, '')
+            if (!v.trim()) { setErr(''); onChange('') }
+            else if (digits.length === 8) commitText(v, false)
+            else setErr('')
+          }}
+          onBlur={() => { if (text.trim() !== value) commitText(text, true) }}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitText(text, true) } }} />
+        {age !== null && <span className="chip shrink-0" style={{ background: 'var(--sage-soft)', color: 'var(--sage)', borderColor: 'transparent' }}>만 {age}세</span>}
+        {value && !disabled && (
+          <button type="button" className="btn btn-sm !px-2" aria-label="생년월일 지우기" title="지우기"
+            onClick={() => { setText(''); setErr(''); setSelY(''); setSelM(''); setSelD(''); onChange('') }}><Icon as={X} size={14} /></button>
+        )}
+      </div>
+      {sixPreview && !disabled && (
+        <button type="button" className="chip cursor-pointer" style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+          onClick={() => commitText(text, true)}>
+          {sixPreview} 로 적용하기
+        </button>
+      )}
+      <div className="grid grid-cols-3 gap-1.5">
+        <select className="input !min-h-9 text-sm" aria-label="출생년도" disabled={disabled} value={selY} onChange={e => pickPart(e.target.value, selM, selD)}>
+          <option value="">년</option>
+          {years.map(y => <option key={y} value={String(y)}>{y}년</option>)}
+        </select>
+        <select className="input !min-h-9 text-sm" aria-label="출생월" disabled={disabled} value={selM} onChange={e => pickPart(selY, e.target.value, selD)}>
+          <option value="">월</option>
+          {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={String(m)}>{m}월</option>)}
+        </select>
+        <select className="input !min-h-9 text-sm" aria-label="출생일" disabled={disabled} value={selD} onChange={e => pickPart(selY, selM, e.target.value)}>
+          <option value="">일</option>
+          {Array.from({ length: maxDay }, (_, i) => i + 1).map(d => <option key={d} value={String(d)}>{d}일</option>)}
+        </select>
+      </div>
+      {err && <p className="text-xs font-semibold" style={{ color: 'var(--warn)' }}>{err}</p>}
+    </div>
   )
 }
 

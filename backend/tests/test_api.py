@@ -355,3 +355,198 @@ def test_mapping_cannot_overwrite_already_filled_field(client):
     assert ok["requests_created"] == 2
     detail = {r["detail"] for r in client.get("/api/requests").json()["items"]}
     assert detail == {"쌀이 필요해요", "도배"}        # 메모가 요청 내용을 덮어쓰지 않았음
+
+
+def test_review_humanizes_codes_and_updates_type_on_accept(client):
+    from . import factories as f
+    with client.app.state.session_factory() as s:
+        res = f.resource(s, "ES", "ES_APPLIANCE", desc="의료용품")
+        res.ai_category = "MD_SUPPLY"
+        res.review_reason = "분류(ES_APPLIANCE)와 내용('의료용품')이 어긋남 → AI 제안: MD_SUPPLY"
+        rid = res.id
+        s.commit()
+
+    inbox = client.get("/api/review").json()
+    assert inbox["count"] == 1
+    item = inbox["items"][0]
+    assert "가전제품" in item["reason"] and "의료용품" in item["reason"]
+    assert "ES_APPLIANCE" not in item["reason"] and "MD_SUPPLY" not in item["reason"]
+    assert item["detail"]["ai_category_label"] == "의료용품"
+
+    assert client.post(f"/api/review/resource/{rid}/resolve", json={"action": "accept_ai"}).status_code == 200
+    updated = client.get("/api/resources").json()["items"][0]
+    assert updated["type"] == "MD" and updated["category"] == "MD_SUPPLY" and updated["reviewed"] is True
+    by_code = client.get("/api/resources", params={"q": f"자원-{rid:05d}"}).json()["items"]
+    assert len(by_code) == 1 and by_code[0]["id"] == rid
+
+
+def test_registry_list_sorting(loaded):
+    # 대상자 이름 오름차순 / 내림차순
+    p_asc = [x["name"] for x in loaded.get("/api/persons", params={"sort": "name", "order": "asc", "reveal": True}).json()["items"]]
+    p_desc = [x["name"] for x in loaded.get("/api/persons", params={"sort": "name", "order": "desc", "reveal": True}).json()["items"]]
+    assert p_asc == sorted(p_asc) and p_desc == sorted(p_desc, reverse=True)
+
+    # 요청일 오름차순 / 내림차순
+    r_asc = [x["requested_at"] for x in loaded.get("/api/requests", params={"sort": "requested_at", "order": "asc"}).json()["items"]]
+    r_desc = [x["requested_at"] for x in loaded.get("/api/requests", params={"sort": "requested_at", "order": "desc"}).json()["items"]]
+    assert r_asc == sorted(r_asc) and r_desc == sorted(r_desc, reverse=True)
+
+    # 자원 ID 및 기탁자 정렬
+    res_asc = [x["id"] for x in loaded.get("/api/resources", params={"sort": "id", "order": "asc"}).json()["items"]]
+    assert res_asc == sorted(res_asc)
+    donors_desc = [x["donor"]["name"] for x in loaded.get("/api/resources", params={"sort": "donor", "order": "desc", "reveal": True}).json()["items"] if x["donor"]]
+    assert donors_desc == sorted(donors_desc, reverse=True)
+
+    # 배부 금액 오름차순 / 내림차순
+    a_asc = [x["amount"] for x in loaded.get("/api/allocations", params={"sort": "amount", "order": "asc"}).json()["items"]]
+    a_desc = [x["amount"] for x in loaded.get("/api/allocations", params={"sort": "amount", "order": "desc"}).json()["items"]]
+    assert a_asc == sorted(a_asc) and a_desc == sorted(a_desc, reverse=True)
+
+
+def test_catalog_resource_types_and_categories_crud(client):
+    # 기본 유형 6종 조회
+    cat0 = client.get("/api/catalog").json()
+    assert len(cat0["types"]) == 6
+
+    # 새 유형 추가 (자동 코드 + 기본 기타 세부분류 생성)
+    r = client.post("/api/catalog/types", json={"name": "교육지원", "short": "교육", "icon": "book-open"})
+    assert r.status_code == 201
+    added_type = next(t for t in r.json()["types"] if t["name"] == "교육지원")
+    tcode = added_type["code"]
+    assert added_type["short"] == "교육" and added_type["icon"] == "book-open"
+    assert len(added_type["categories"]) == 1
+
+    # 새 유형에 세부분류 추가 & 이름 변경
+    r2 = client.post(f"/api/catalog/types/{tcode}/categories", json={"label": "방과후 교재"})
+    assert r2.status_code == 201
+    t_info = next(t for t in r2.json()["types"] if t["code"] == tcode)
+    ccode = next(c["code"] for c in t_info["categories"] if c["label"] == "방과후 교재")
+    assert client.patch(f"/api/catalog/types/{tcode}/categories/{ccode}", json={"label": "학습교재"}).status_code == 200
+    assert client.patch(f"/api/catalog/types/{tcode}", json={"name": "아동교육지원", "short": "아동교육"}).status_code == 200
+
+    # /api/codes 와 쿨다운 설정·자원 등록에 즉시 반영
+    codes = client.get("/api/codes").json()
+    assert any(t["code"] == tcode and t["name"] == "아동교육지원" and t["short"] == "아동교육" for t in codes["types"])
+    assert any(c["code"] == ccode and c["label"] == "학습교재" for c in codes["categories"][tcode])
+    assert client.put("/api/settings", json={"cooldown_by_type": {tcode: 2}}).status_code == 200
+
+    res = client.post("/api/resources", json={"type": tcode, "category": ccode, "description": "문제집 세트", "qty_total": 3})
+    assert res.status_code == 201 and res.json()["category_label"] == "학습교재"
+
+    # 사용 중인 유형·세부분류 삭제 거부(409)
+    assert client.delete(f"/api/catalog/types/{tcode}/categories/{ccode}").status_code == 409
+    assert client.delete(f"/api/catalog/types/{tcode}").status_code == 409
+
+    # 자원 삭제 후 세부분류·유형 삭제 가능 (유형당 최소 1개 세부분류 유지 규칙 포함)
+    assert client.delete(f"/api/resources/{res.json()['id']}").status_code == 200
+    assert client.delete(f"/api/catalog/types/{tcode}/categories/{ccode}").status_code == 200
+    etc_code = added_type["categories"][0]["code"]
+    assert client.delete(f"/api/catalog/types/{tcode}/categories/{etc_code}").status_code == 422
+    assert client.delete(f"/api/catalog/types/{tcode}").status_code == 200
+    assert client.get("/api/settings").json()["cooldown_by_type"].get(tcode) is None
+
+
+def test_person_birth_date_crud_and_validation(client):
+    p = client.post("/api/persons", json={"name": "김복순", "protection_class": "기초수급", "district": "가동", "birth_date": "1948-03-15"})
+    assert p.status_code == 201
+    data = p.json()
+    assert data["birth_date"] == "1948-03-15" and data["birth_year"] == 1948
+
+    # 잘못된 날짜(미래 / 1900년 이전) 거부
+    assert client.post("/api/persons", json={"name": "미래인", "birth_date": "2099-01-01"}).status_code == 422
+    assert client.post("/api/persons", json={"name": "과거인", "birth_date": "1880-01-01"}).status_code == 422
+
+    # 수정 및 초기화
+    p2 = client.patch(f"/api/persons/{data['id']}", json={"birth_date": "1950-12-01"})
+    assert p2.status_code == 200 and p2.json()["birth_date"] == "1950-12-01" and p2.json()["birth_year"] == 1950
+    p3 = client.patch(f"/api/persons/{data['id']}", json={"birth_date": None})
+    assert p3.status_code == 200 and p3.json()["birth_date"] is None and p3.json()["birth_year"] is None
+
+    # 생년월일 정렬
+    client.post("/api/persons", json={"name": "어린이", "birth_date": "2018-05-05"})
+    client.post("/api/persons", json={"name": "어르신", "birth_date": "1939-01-20"})
+    ordered = [x["name"] for x in client.get("/api/persons", params={"sort": "birth_date", "order": "asc"}).json()["items"]]
+    assert ordered[:2] == ["어르신", "어린이"]
+
+
+def test_dashboard_drilldown_filters(loaded):
+    dash = loaded.get("/api/dashboard").json()
+    reqs = loaded.get("/api/requests", params={"status": "open,matched"}).json()
+    assert reqs["total"] == dash["counts"]["open_requests"]
+    free_res = loaded.get("/api/resources", params={"only_free": True}).json()
+    assert free_res["total"] == dash["counts"]["resources_with_stock"]
+    conf = loaded.get("/api/allocations", params={"month": dash["month"], "status": "confirmed,delivered"}).json()
+    assert conf["total"] == dash["counts"]["confirmed_this_month"]
+
+
+def test_person_summary_and_intake_match_preview(client):
+    # 대상자·자원 준비
+    p = client.post("/api/persons", json={
+        "name": "이영희", "protection_class": "기초수급", "district": "중앙동",
+        "birth_date": "1945-05-10", "phone": "010-1234-5678", "household_note": "독거 어르신",
+    }).json()
+    # 전화번호·행정동으로도 검색 가능
+    assert client.get("/api/persons", params={"q": "5678"}).json()["total"] == 1
+    assert client.get("/api/persons", params={"q": "중앙동"}).json()["total"] == 1
+
+    r_rice = client.post("/api/resources", json={
+        "donor": {"name": "중앙마트", "addr": "중앙동 10번지"},
+        "type": "MF", "category": "MF_RICE", "description": "백미 10kg", "unit_price": 30000, "qty_total": 5,
+    }).json()
+    r_fuel = client.post("/api/resources", json={
+        "donor": {"name": "에너지후원", "addr": "외곽동 1번지"},
+        "type": "HS", "category": "HS_FUEL", "description": "난방유 쿠폰", "unit_price": 100000, "qty_total": 3,
+    }).json()
+
+    # 1) 등록 전 신규 대상자 + 복합 욕구 미리보기: DB를 바꾸지 않고 두 유형 모두 적격으로 산출
+    pv = client.post("/api/match/preview", json={
+        "protection_class": "기초수급", "district": "중앙동",
+        "type": "MF", "category": "MF_RICE", "detail": "보일러 고장 및 쌀 부족",
+        "ai_needs": [
+            {"type": "MF", "category": "MF_RICE", "item": "쌀"},
+            {"type": "HS", "category": "HS_FUEL", "item": "난방비"},
+        ],
+        "ai_urgency": 5, "ai_tags": ["독거", "고령"],
+    }).json()
+    assert pv["summary"]["eligible"] == 2 and set(pv["matched_types"]) == {"MF", "HS"}
+    assert pv["items"][0]["resource"]["id"] == r_rice["id"]      # 같은 동네(중앙동)라 근접성 우위
+    assert client.get("/api/requests").json()["total"] == 0      # DB 변경 없음
+
+    # 2) ai_preview 포함 요청 등록 + 신규 대상자 birth_year 자동 채움 확인
+    created = client.post("/api/requests", json={
+        "person": {"name": "박철수", "protection_class": "차상위", "district": "중앙동", "birth_date": "1950-01-15"},
+        "type": "MF", "category": "MF_RICE", "detail": "쌀과 난방비 필요",
+        "ai_preview": {
+            "source": "fallback",
+            "needs": [
+                {"type": "MF", "category": "MF_RICE", "item": "쌀"},
+                {"type": "HS", "category": "HS_FUEL", "item": "난방비"},
+            ],
+            "urgency": 4, "tags": ["독거"], "summary": "쌀·난방비 긴급 지원 필요", "confidence": 0.85,
+        },
+    })
+    assert created.status_code == 201
+    req = created.json()
+    assert req["ai_urgency"] == 4 and len(req["ai_needs"]) == 2
+    # 기존 요청 ID 기준 미리보기에서도 두 유형 모두 적격
+    pv_req = client.post("/api/match/preview", json={"request_id": req["id"]}).json()
+    assert pv_req["summary"]["eligible"] == 2
+
+    # 3) 기존 대상자(이영희) 요청 등록 → 쌀 배부 확정 후 요약(summary)에서 쿨다운·월건수·이력 확인
+    req_p = client.post("/api/requests", json={"person_id": p["id"], "type": "MF", "category": "MF_RICE", "detail": "쌀 필요"}).json()
+    d = client.post("/api/allocations/drafts", json={"request_id": req_p["id"], "resource_id": r_rice["id"]}).json()
+    client.post("/api/allocations/commit", json={"draft_ids": [d["id"]]})
+
+    summary = client.get(f"/api/persons/{p['id']}/summary").json()
+    assert summary["person"]["name"] == "이영희"
+    assert summary["month_count"] == 1
+    assert any(c["type"] == "MF" for c in summary["cooldowns"])
+    assert summary["stats_12m"]["count"] == 1 and summary["stats_12m"]["amount"] == 30000
+    assert len(summary["recent_allocations"]) == 1
+    assert client.get("/api/persons/999999/summary").status_code == 404
+
+    # 쿨다운 중인 대상자(이영희)에 대해 MF 미리보기 시 COOLDOWN 위반 감지
+    pv_cd = client.post("/api/match/preview", json={"person_id": p["id"], "type": "MF", "category": "MF_RICE"}).json()
+    rice_item = next(x for x in pv_cd["items"] if x["resource"]["id"] == r_rice["id"])
+    assert not rice_item["eligible"] and rice_item["overridable"]
+    assert any(v["code"] == "COOLDOWN" for v in rice_item["violations"])

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..codes import TYPES
 from ..db.models import Allocation, Person, Request, Resource
+from ..services import catalog
 
 HEADERS = {
     "beneficiaries": ["연번", "요청월", "요청일", "성명", "보호구분", "행정동", "요청유형", "세부요청내용", "해결여부"],
@@ -25,17 +26,18 @@ def _iso(d) -> str:
 
 
 def rows_for(s: Session, kind: str, month: str | None = None) -> list[list]:
+    type_names = catalog.type_names(s)
     out: list[list] = []
     if kind == "beneficiaries":
         q = select(Request, Person).join(Person, Person.id == Request.person_id).order_by(Request.id)
         for i, (r, p) in enumerate(s.execute(q), 1):
-            out.append([i, r.month, _iso(r.requested_at), p.name, p.protection_class, p.district, TYPES.get(r.type, r.type),
+            out.append([i, r.month, _iso(r.requested_at), p.name, p.protection_class, p.district, type_names.get(r.type, r.type),
                         r.detail, "Y" if r.status in ("fulfilled", "closed") else "N"])
     elif kind == "resources":
         for i, r in enumerate(s.scalars(select(Resource).order_by(Resource.id)), 1):
             d = r.donor
             out.append([i, r.month, _iso(r.donated_at), d.name if d else "", d.addr if d else "", d.phone if d else "",
-                        TYPES.get(r.type, r.type), r.category, r.description, r.unit_price, r.qty_total,
+                        type_names.get(r.type, r.type), r.category, r.description, r.unit_price, r.qty_total,
                         r.unit_price * r.qty_total, _iso(r.expires_at)])
     elif kind in ("allocations", "distribution"):
         q = select(Allocation, Person).join(Person, Person.id == Allocation.person_id).where(
@@ -44,10 +46,10 @@ def rows_for(s: Session, kind: str, month: str | None = None) -> list[list]:
             q = q.where(Allocation.month == month)
         for i, (a, p) in enumerate(s.execute(q), 1):
             if kind == "allocations":
-                out.append([i, a.month, _iso(a.allocate_date), p.name, p.protection_class, p.district, TYPES.get(a.type, a.type),
+                out.append([i, a.month, _iso(a.allocate_date), p.name, p.protection_class, p.district, type_names.get(a.type, a.type),
                             a.category, a.description, a.unit_price, a.qty, a.amount, a.donor_name])
             else:
-                out.append([i, p.name, p.district, p.protection_class, TYPES.get(a.type, a.type), a.description, a.qty, ""])
+                out.append([i, p.name, p.district, p.protection_class, type_names.get(a.type, a.type), a.description, a.qty, ""])
     else:
         raise ValueError(f"알 수 없는 종류: {kind}")
     return out

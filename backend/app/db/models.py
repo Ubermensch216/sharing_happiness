@@ -20,6 +20,7 @@ class Person(Base):
     protection_class: Mapped[str] = mapped_column(String(20), default="일반")
     district: Mapped[str] = mapped_column(String(40), default="")
     birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     household_note: Mapped[str] = mapped_column(Text, default="")
     phone: Mapped[str] = mapped_column(String(40), default="")
     history_only: Mapped[bool] = mapped_column(default=False)  # 배부 이력에서만 발견되어 생성된 사람

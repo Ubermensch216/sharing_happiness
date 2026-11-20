@@ -2,8 +2,10 @@ import { create } from 'zustand'
 import type { TypeCode } from './types'
 
 type Theme = 'light' | 'dark'
-export type Page = 'board' | 'registry' | 'review' | 'dashboard' | 'settings'
+export type Page = 'dashboard' | 'intake' | 'board' | 'review' | 'registry' | 'settings'
 export type RegistryTab = 'persons' | 'requests' | 'resources' | 'allocations' | 'import'
+export interface RegistryFilter { q?: string; status?: string; month?: string; type?: TypeCode | ''; onlyFree?: boolean }
+export interface IntakePersonSeed { id: number; name: string; district: string; protection_class: string; birth_date?: string | null; phone?: string; household_note?: string }
 export interface Toast { id: number; kind: 'info' | 'ok' | 'error'; text: string }
 
 const read = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d } catch { return d } }
@@ -12,6 +14,8 @@ const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.st
 interface UiState {
   page: Page
   registryTab: RegistryTab     // '등록/관리' 화면의 현재 탭 (다른 화면에서 바로 이동할 수 있게 전역 상태로 둔다)
+  registryFilter: RegistryFilter | null
+  intakePerson: IntakePersonSeed | null  // '요청 등록' 메인 화면으로 이동 시 미리 선택할 대상자
   month: string
   theme: Theme
   fontScale: 0 | 1 | 2
@@ -40,6 +44,8 @@ const thisMonth = () => new Date().toISOString().slice(0, 7)
 export const useUi = create<UiState>((set, get) => ({
   page: 'board',
   registryTab: 'requests',
+  registryFilter: null,
+  intakePerson: null,
   month: thisMonth(),
   theme: read<Theme>('theme', matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
   fontScale: read<0 | 1 | 2>('fontScale', 1),

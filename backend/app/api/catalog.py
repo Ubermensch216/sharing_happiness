@@ -11,7 +11,11 @@ router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
 
 def _all(db: Session) -> dict:
-    return {"districts": catalog.district_list(db), "protection_classes": catalog.protection_list(db)}
+    return {
+        "districts": catalog.district_list(db),
+        "protection_classes": catalog.protection_list(db),
+        "types": catalog.type_list(db),
+    }
 
 
 def _run(db: Session, request: HttpRequest, action: str, entity: str, fn, **info):
@@ -62,3 +66,43 @@ def protection_update(name: str, body: dict, request: HttpRequest, db: Session =
 @router.delete("/protection/{name}")
 def protection_delete(name: str, request: HttpRequest, db: Session = Depends(get_db)):
     return _run(db, request, "catalog.protection.delete", "protection", lambda: catalog.protection_delete(db, name), name=name)
+
+
+# ---- 자원 유형 & 세부분류 ----
+@router.post("/types", status_code=201)
+def type_add(body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.type.add", "type",
+                lambda: catalog.type_add(db, body.get("name"), body.get("short", ""), body.get("icon", "shapes"), body.get("code")),
+                name=body.get("name"), short=body.get("short", ""), icon=body.get("icon", "shapes"))
+
+
+@router.patch("/types/{code}")
+def type_update(code: str, body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.type.update", "type",
+                lambda: catalog.type_update(db, code, body.get("name"), body.get("short"), body.get("icon")),
+                code=code, **{k: body[k] for k in ("name", "short", "icon") if k in body})
+
+
+@router.delete("/types/{code}")
+def type_delete(code: str, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.type.delete", "type", lambda: catalog.type_delete(db, code), code=code)
+
+
+@router.post("/types/{type_code}/categories", status_code=201)
+def category_add(type_code: str, body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.category.add", "category",
+                lambda: catalog.category_add(db, type_code, body.get("label"), body.get("code")),
+                type_code=type_code, label=body.get("label"))
+
+
+@router.patch("/types/{type_code}/categories/{cat_code}")
+def category_update(type_code: str, cat_code: str, body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.category.update", "category",
+                lambda: catalog.category_update(db, type_code, cat_code, body.get("label")),
+                type_code=type_code, cat_code=cat_code, label=body.get("label"))
+
+
+@router.delete("/types/{type_code}/categories/{cat_code}")
+def category_delete(type_code: str, cat_code: str, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.category.delete", "category",
+                lambda: catalog.category_delete(db, type_code, cat_code), type_code=type_code, cat_code=cat_code)

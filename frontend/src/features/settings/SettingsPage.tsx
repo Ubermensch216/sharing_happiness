@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api'
-import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
+import { useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
 import type { AiStatus, Branding, Settings } from '../../types'
 import { Field, ProtChip } from '../../components/ui'
-import { Icon, TypeIcon, Moon, Sun, CircleCheck, Circle, Leaf, Pencil, Plus, Trash2, SlidersHorizontal, Database, Server, type LucideIcon } from '../../components/icons'
+import { Icon, TypeIcon, TYPE_ICON_CHOICES, Moon, Sun, CircleCheck, Circle, Leaf, Pencil, Plus, Trash2, SlidersHorizontal, Database, Server, type LucideIcon } from '../../components/icons'
 
 const LOGO_PX = 256
 
@@ -77,6 +77,7 @@ const W_HINT: Record<string, string> = { need: '세부분류·의미 유사도',
 /* ───────────── 매칭 기준: 점수 가중치 + 배분 규칙 ───────────── */
 function RulesPanel() {
   const ui = useUi(); const qc = useQueryClient()
+  const { types } = useTypeMeta()
   const sq = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/api/settings') })
   const [s, setS] = useState<Settings | null>(null)
   useEffect(() => { if (sq.data) setS(sq.data) }, [sq.data])
@@ -120,9 +121,9 @@ function RulesPanel() {
           </div>
           <details open><summary className="cursor-pointer text-sm font-semibold">유형별 쿨다운 (비우면 기본값)</summary>
             <div className="mt-2 grid grid-cols-3 gap-2">
-              {TYPE_ORDER.map(t => <label key={t} className="text-xs"><TypeIcon type={t} size={13} /> {TYPE_META[t].short}
-                <input className="input !min-h-9" type="number" min={0} max={36} value={s.cooldown_by_type[t] ?? ''} placeholder={String(s.cooldown_months)}
-                  onChange={e => { const c = { ...s.cooldown_by_type }; if (e.target.value === '') delete c[t]; else c[t] = Number(e.target.value); setS({ ...s, cooldown_by_type: c }) }} /></label>)}
+              {types.map(t => <label key={t.code} className="text-xs"><TypeIcon type={t.code} icon={t.icon} size={13} /> {t.short}
+                <input className="input !min-h-9" type="number" min={0} max={36} value={s.cooldown_by_type[t.code] ?? ''} placeholder={String(s.cooldown_months)}
+                  onChange={e => { const c = { ...s.cooldown_by_type }; if (e.target.value === '') delete c[t.code]; else c[t.code] = Number(e.target.value); setS({ ...s, cooldown_by_type: c }) }} /></label>)}
             </div>
           </details>
         </section>
@@ -132,10 +133,13 @@ function RulesPanel() {
   )
 }
 
-/* ───────────── 기준 정보: 행정동·보호구분 관리 ───────────── */
+/* ───────────── 기준 정보: 자원 유형·세부분류·행정동·보호구분 관리 ───────────── */
+interface CatalogCategory { code: string; label: string; requests: number; resources: number; allocations: number }
+interface CatalogType { code: string; name: string; short: string; icon: string; requests: number; resources: number; allocations: number; categories: CatalogCategory[] }
 interface Catalog {
   districts: { name: string; persons: number; donors: number }[]
   protection_classes: { name: string; weight: number; count: number }[]
+  types: CatalogType[]
 }
 
 /** 기준 정보 조회 + 변경 호출. 변경 후에는 코드표·보드·목록이 새 값을 쓰도록 전체를 갱신한다. */
@@ -277,11 +281,172 @@ function ProtectionSection({ cat }: { cat: ReturnType<typeof useCatalog> }) {
   )
 }
 
+function TypeRow({ t, selected, onlyOne, onSelect, cat }: {
+  t: CatalogType; selected: boolean; onlyOne: boolean; onSelect: () => void; cat: ReturnType<typeof useCatalog>
+}) {
+  const [edit, setEdit] = useState(false)
+  const [name, setName] = useState(t.name)
+  const [short, setShort] = useState(t.short)
+  const [icon, setIcon] = useState(t.icon)
+  useEffect(() => { setName(t.name); setShort(t.short); setIcon(t.icon) }, [t.name, t.short, t.icon])
+  const enc = encodeURIComponent
+  const used = t.requests + t.resources + t.allocations
+
+  if (edit) {
+    return (
+      <li className="rounded-xl border p-2.5" style={{ background: 'var(--surface-2)', borderColor: 'var(--sage)' }}>
+        <form className="space-y-2" onSubmit={async e => {
+          e.preventDefault()
+          const ok = await cat.apply(() => api.patch<Catalog>(`/api/catalog/types/${enc(t.code)}`, { name: name.trim(), short: short.trim() || name.trim().slice(0, 12), icon }), `'${name.trim()}'(으)로 수정했습니다`)
+          if (ok) setEdit(false)
+        }}>
+          <div className="grid grid-cols-2 gap-2">
+            <input autoFocus className="input !min-h-9" placeholder="유형 이름" aria-label="유형 이름" maxLength={30} value={name} onChange={e => setName(e.target.value)} />
+            <input className="input !min-h-9" placeholder="짧은 이름(칩 표시)" aria-label="줄임말" maxLength={12} value={short} onChange={e => setShort(e.target.value)} />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <select className="input !min-h-9 !w-auto text-xs" aria-label="아이콘" value={icon} onChange={e => setIcon(e.target.value)}>
+              {TYPE_ICON_CHOICES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
+            </select>
+            <span className="chip"><TypeIcon type={t.code} icon={icon} size={14} />{short || name}</span>
+            <div className="ml-auto flex gap-1">
+              <button className="btn btn-sm btn-primary" disabled={!name.trim()}>저장</button>
+              <button type="button" className="btn btn-sm" onClick={() => { setName(t.name); setShort(t.short); setIcon(t.icon); setEdit(false) }}>취소</button>
+            </div>
+          </div>
+        </form>
+      </li>
+    )
+  }
+
+  return (
+    <li className={`${rowCls} border-2 transition-colors`}
+      style={selected ? { background: 'var(--sage-soft)', borderColor: 'var(--sage)' } : { background: 'var(--surface-2)', borderColor: 'transparent' }}>
+      <button type="button" onClick={onSelect} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg text-left focus-visible:outline-offset-0">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg" style={{ background: 'var(--surface)' }}>
+          <TypeIcon type={t.code} icon={t.icon} size={15} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <b className="block truncate text-sm">{t.name}</b>
+          <span className="block text-xs" style={{ color: 'var(--muted)' }}>표시: {t.short} · 세부분류 {t.categories.length}개</span>
+        </span>
+      </button>
+      <span className="shrink-0 text-xs" style={{ color: 'var(--muted)' }}>{used > 0 ? `사용 ${used}건` : '미사용'}</span>
+      <button type="button" className="btn btn-sm !px-1.5" aria-label={`${t.name} 수정`} title="수정" onClick={() => setEdit(true)}><Icon as={Pencil} size={13} /></button>
+      <button type="button" className="btn btn-sm" aria-label={`${t.name} 삭제`} disabled={used > 0 || onlyOne}
+        title={used > 0 ? '사용 중이라 삭제할 수 없습니다' : onlyOne ? '최소 1개는 있어야 합니다' : '삭제'}
+        onClick={() => { if (confirm(`'${t.name}' 유형과 세부분류를 삭제할까요?`)) cat.apply(() => api.del<Catalog>(`/api/catalog/types/${enc(t.code)}`), '유형을 삭제했습니다') }}>
+        <Icon as={Trash2} size={14} />
+      </button>
+    </li>
+  )
+}
+
+function ResourceTypeSection({ cat }: { cat: ReturnType<typeof useCatalog> }) {
+  const list = cat.data?.types ?? []
+  const [selectedCode, setSelectedCode] = useState('')
+  const [newName, setNewName] = useState('')
+  const [newShort, setNewShort] = useState('')
+  const [newIcon, setNewIcon] = useState('shapes')
+  const enc = encodeURIComponent
+
+  const selected = list.find(t => t.code === selectedCode) ?? list[0]
+  useEffect(() => {
+    if (selected && selected.code !== selectedCode) setSelectedCode(selected.code)
+  }, [selected, selectedCode])
+
+  const addType = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newName.trim()) return
+    const ok = await cat.apply(
+      () => api.post<Catalog>('/api/catalog/types', { name: newName.trim(), short: newShort.trim(), icon: newIcon }),
+      `'${newName.trim()}' 유형을 추가했습니다`,
+    )
+    if (ok) { setNewName(''); setNewShort(''); setNewIcon('shapes') }
+  }
+
+  return (
+    <section className="card space-y-3 p-4 xl:col-span-2">
+      <div>
+        <h2 className="font-bold">자원 유형 및 세부분류 <span className="chip">{list.length}종</span></h2>
+        <p className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>
+          자원과 요청에 쓰는 유형(예: 식사식품지원)과 각 유형에 속한 세부분류(예: 쌀·곡류)를 추가·수정·삭제합니다. 왼쪽에서 유형을 누르면 오른쪽에 해당 세부분류가 나타납니다.
+        </p>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* 왼쪽: 자원 유형 */}
+        <div className="space-y-3 rounded-xl border p-3" style={{ borderColor: 'var(--line)' }}>
+          <h3 className="text-sm font-bold">1. 자원 유형</h3>
+          <ul className="max-h-80 space-y-1.5 overflow-auto p-1">
+            {list.map(t => (
+              <TypeRow key={t.code} t={t} selected={selected?.code === t.code} onlyOne={list.length <= 1}
+                onSelect={() => setSelectedCode(t.code)} cat={cat} />
+            ))}
+          </ul>
+          <form className="space-y-2 border-t pt-3" style={{ borderColor: 'var(--line)' }} onSubmit={addType}>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input className="input !min-h-10" aria-label="새 유형 이름" placeholder="유형 이름 (예: 교육지원)" maxLength={30} value={newName} onChange={e => setNewName(e.target.value)} />
+              <input className="input !min-h-10" aria-label="새 유형 짧은 이름" placeholder="짧은 이름 (예: 교육)" maxLength={12} value={newShort} onChange={e => setNewShort(e.target.value)} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select className="input !min-h-10 !w-auto text-sm" aria-label="새 유형 아이콘" value={newIcon} onChange={e => setNewIcon(e.target.value)}>
+                {TYPE_ICON_CHOICES.map(c => <option key={c.key} value={c.key}>아이콘: {c.label}</option>)}
+              </select>
+              <span className="chip"><TypeIcon type="" icon={newIcon} size={14} />{newShort.trim() || newName.trim() || '미리보기'}</span>
+              <button className="btn btn-primary ml-auto" disabled={!newName.trim()}><Icon as={Plus} size={16} />유형 추가</button>
+            </div>
+          </form>
+        </div>
+
+        {/* 오른쪽: 선택된 유형의 세부분류 */}
+        <div className="space-y-3 rounded-xl border p-3" style={{ borderColor: 'var(--line)' }}>
+          {selected ? (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-sm font-bold">
+                  <TypeIcon type={selected.code} icon={selected.icon} size={16} />
+                  <span>2. {selected.name} 세부분류</span>
+                  <span className="chip">{selected.categories.length}</span>
+                </h3>
+              </div>
+              <ul className="max-h-80 space-y-1.5 overflow-auto p-1">
+                {selected.categories.map(c => {
+                  const used = c.requests + c.resources + c.allocations
+                  const onlyOne = selected.categories.length <= 1
+                  return (
+                    <li key={c.code} className={rowCls} style={{ background: 'var(--surface-2)' }}>
+                      <EditableName name={c.label}
+                        onRename={lbl => cat.apply(() => api.patch<Catalog>(`/api/catalog/types/${enc(selected.code)}/categories/${enc(c.code)}`, { label: lbl }), `'${lbl}'(으)로 이름을 바꿨습니다`)} />
+                      <span className="shrink-0 text-xs" style={{ color: 'var(--muted)' }}>{used > 0 ? `사용 ${used}건` : '미사용'}</span>
+                      <button type="button" className="btn btn-sm" aria-label={`${c.label} 삭제`} disabled={used > 0 || onlyOne}
+                        title={used > 0 ? '사용 중이라 삭제할 수 없습니다' : onlyOne ? '유형당 최소 1개는 있어야 합니다' : '삭제'}
+                        onClick={() => { if (confirm(`'${c.label}' 세부분류를 삭제할까요?`)) cat.apply(() => api.del<Catalog>(`/api/catalog/types/${enc(selected.code)}/categories/${enc(c.code)}`), '세부분류를 삭제했습니다') }}>
+                        <Icon as={Trash2} size={14} />
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+              <div className="border-t pt-3" style={{ borderColor: 'var(--line)' }}>
+                <AddRow label="새 세부분류" placeholder={`'${selected.short}' 세부분류 추가 (예: 특식·도시락)`}
+                  onAdd={lbl => cat.apply(() => api.post<Catalog>(`/api/catalog/types/${enc(selected.code)}/categories`, { label: lbl }), `'${lbl}' 세부분류를 추가했습니다`)} />
+              </div>
+            </>
+          ) : (
+            <p className="py-8 text-center text-sm" style={{ color: 'var(--muted)' }}>왼쪽에서 자원 유형을 선택하세요.</p>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function DataPanel() {
   const cat = useCatalog()
   if (!cat.data) return <p role="status">불러오는 중…</p>
   return (
     <div className="grid items-start gap-4 xl:grid-cols-2">
+      <ResourceTypeSection cat={cat} />
       <ProtectionSection cat={cat} />
       <DistrictSection cat={cat} />
     </div>

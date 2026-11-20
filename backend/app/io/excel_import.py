@@ -23,8 +23,8 @@ from ..codes import normalize_type, type_of_category
 from ..db.models import Allocation, Donor, Person, Request, Resource
 
 BENEFICIARY_MAP = {
-    "성명": "name", "보호구분": "protection_class", "행정동": "district", "요청월": "month",
-    "요청일": "requested_at", "요청유형": "type", "세부요청내용": "detail", "해결여부": "solved",
+    "성명": "name", "보호구분": "protection_class", "행정동": "district", "생년월일": "birth_date",
+    "요청월": "month", "요청일": "requested_at", "요청유형": "type", "세부요청내용": "detail", "해결여부": "solved",
 }
 RESOURCE_MAP = {
     "기탁자성명": "donor_name", "기탁자연락처": "donor_phone", "기탁자주소": "donor_addr",
@@ -41,7 +41,8 @@ MAPS = {"beneficiaries": BENEFICIARY_MAP, "resources": RESOURCE_MAP, "allocation
 KNOWN_IGNORED = {"연번", "총액"}
 
 FIELD_LABEL = {
-    "name": "성명", "protection_class": "보호구분", "district": "행정동", "month": "월", "requested_at": "요청일",
+    "name": "성명", "protection_class": "보호구분", "district": "행정동", "birth_date": "생년월일",
+    "month": "월", "requested_at": "요청일",
     "type": "유형", "detail": "세부 내용", "solved": "해결여부", "donor_name": "기탁자 성명", "donor_phone": "기탁자 연락처",
     "donor_addr": "기탁자 주소", "donated_at": "기탁일", "category": "세부분류", "description": "자원 내용",
     "unit_price": "단가", "qty": "수량", "expires_at": "유통기한", "allocate_date": "배부일",
@@ -147,13 +148,18 @@ class Importer:
             dist = str(d.get("district", "")).strip()
             prot = str(d.get("protection_class", "일반")).strip() or "일반"
             key = (name, dist, prot)
+            bd = parse_date(d.get("birth_date"))
             person = self.persons.get(key)
             if person is None:
-                person = Person(name=name, district=dist, protection_class=prot)
+                person = Person(name=name, district=dist, protection_class=prot,
+                                birth_date=bd, birth_year=bd.year if bd else None)
                 self.s.add(person)
                 self.s.flush()
                 self.persons[key] = person
                 created_p += 1
+            elif bd is not None and person.birth_date is None:
+                person.birth_date = bd
+                person.birth_year = bd.year
             rd = parse_date(d.get("requested_at"))
             month = normalize_month(d.get("month"), rd)
             detail = str(d.get("detail", "")).strip()

@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react'
-import { DistrictSelect } from '../../lib/useCodes'
+import { DistrictSelect, useTypeMeta } from '../../lib/useCodes'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs } from '../../api'
-import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { CodeTable, Page, TypeCode } from '../../types'
-import { ColorPicker, Field, Modal, ProtChip, TypeChip } from '../../components/ui'
+import { BirthDateInput, ColorPicker, Field, Modal, ProtChip, TypeChip } from '../../components/ui'
 import { Icon, Sparkles, Camera, Check, TriangleAlert, Bot } from '../../components/icons'
 
 interface Preview { source: string; type: TypeCode; category: string; needs: { type: TypeCode; category: string; item: string }[]
@@ -22,19 +21,20 @@ function CategorySelect({ codes, type, value, onChange }: { codes?: CodeTable; t
   )
 }
 
-export interface PersonRef { id: number; name: string; district: string; protection_class: string }
+export interface PersonRef { id: number; name: string; district: string; protection_class: string; birth_date?: string | null }
 
 /** initial: 대상자 목록에서 바로 "요청 등록"을 눌렀을 때 그 사람을 미리 선택해 둔다. onSaved: 등록 성공 후 호출(창 닫기 등) */
 export function RequestForm({ initial, onSaved }: { initial?: PersonRef; onSaved?: () => void }) {
   const ui = useUi(); const qc = useQueryClient()
-  const codes = useQuery({ queryKey: ['codes'], queryFn: () => api.get<CodeTable>('/api/codes'), staleTime: Infinity }).data
+  const { codes, types: allTypes, getType } = useTypeMeta()
   const [name, setName] = useState(initial?.name ?? ''); const [prot, setProt] = useState(initial?.protection_class ?? '일반'); const [district, setDistrict] = useState(initial?.district ?? '')
+  const [birthDate, setBirthDate] = useState(initial?.birth_date ?? '')
   const [personId, setPersonId] = useState<number | null>(initial?.id ?? null)
   const [type, setType] = useState<TypeCode>('MF'); const [text, setText] = useState('')
   const [pv, setPv] = useState<Preview | null>(null); const [busy, setBusy] = useState(false)
   const [category, setCategory] = useState('')
   const found = useQuery({ queryKey: ['person-find', name], enabled: name.trim().length >= 2 && !personId,
-    queryFn: () => api.get<Page<{ id: number; name: string; district: string; protection_class: string }>>(`/api/persons${qs({ q: name.trim(), size: 6, reveal: true })}`) })
+    queryFn: () => api.get<Page<PersonRef>>(`/api/persons${qs({ q: name.trim(), size: 6, reveal: true })}`) })
 
   const analyze = async () => {
     if (!text.trim()) return ui.toast('error', '요청 문장을 입력하세요')
@@ -42,17 +42,17 @@ export function RequestForm({ initial, onSaved }: { initial?: PersonRef; onSaved
     try {
       const p = await api.post<Preview>('/api/ai/parse/request', { text, type_hint: type })
       setPv(p); setCategory(p.category)
-      if (p.type && p.type !== type) ui.toast('info', `문장 내용이 등록 유형과 다릅니다: ${TYPE_META[p.type].name}`)
+      if (p.type && p.type !== type) ui.toast('info', `문장 내용이 등록 유형과 다릅니다: ${getType(p.type).name}`)
     } catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) }
   }
   const save = async () => {
     if (!personId && !name.trim()) return ui.toast('error', '대상자 이름을 입력하세요')
     setBusy(true)
     try {
-      await api.post('/api/requests', { ...(personId ? { person_id: personId } : { person: { name: name.trim(), protection_class: prot, district: district.trim() } }),
+      await api.post('/api/requests', { ...(personId ? { person_id: personId } : { person: { name: name.trim(), protection_class: prot, district: district.trim(), birth_date: birthDate || null } }),
         type: pv?.type || type, category: category || null, detail: text.trim() })
       ui.toast('ok', '요청을 등록했습니다. AI가 백그라운드에서 분석합니다.')
-      setText(''); setPv(null); setName(''); setPersonId(null); setCategory('')
+      setText(''); setPv(null); setName(''); setBirthDate(''); setPersonId(null); setCategory('')
       qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['manage'] })
       onSaved?.()
     } catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) }
@@ -67,8 +67,8 @@ export function RequestForm({ initial, onSaved }: { initial?: PersonRef; onSaved
         {found.data && found.data.items.length > 0 && !personId && (
           <ul className="space-y-1 text-sm">
             {found.data.items.map(p => (
-              <li key={p.id}><button className="btn btn-sm w-full justify-between" onClick={() => { setPersonId(p.id); setName(p.name); setProt(p.protection_class); setDistrict(p.district) }}>
-                <span>기존: {p.name} · {p.district}</span><ProtChip value={p.protection_class} /></button></li>
+              <li key={p.id}><button className="btn btn-sm w-full justify-between" onClick={() => { setPersonId(p.id); setName(p.name); setProt(p.protection_class); setDistrict(p.district); setBirthDate(p.birth_date ?? '') }}>
+                <span>기존: {p.name} · {p.district}{p.birth_date ? ` · ${p.birth_date}` : ''}</span><ProtChip value={p.protection_class} /></button></li>
             ))}
           </ul>
         )}
@@ -77,8 +77,9 @@ export function RequestForm({ initial, onSaved }: { initial?: PersonRef; onSaved
           <Field label="보호구분"><select className="input" disabled={!!personId} value={prot} onChange={e => setProt(e.target.value)}>{(codes?.protection_classes ?? ['기초수급', '차상위', '일반']).map(p => <option key={p}>{p}</option>)}</select></Field>
           <Field label="행정동"><DistrictSelect disabled={!!personId} value={district} districts={codes?.districts ?? []} onChange={setDistrict} /></Field>
         </div>
+        <Field label="생년월일 (선택)"><BirthDateInput disabled={!!personId} value={birthDate} onChange={setBirthDate} /></Field>
         <h3 className="pt-2 font-bold">② 어떤 도움이 필요한가요?</h3>
-        <Field label="등록 유형"><select className="input" value={type} onChange={e => setType(e.target.value as TypeCode)}>{TYPE_ORDER.map(t => <option key={t} value={t}>{TYPE_META[t].name}</option>)}</select></Field>
+        <Field label="등록 유형"><select className="input" value={type} onChange={e => setType(e.target.value as TypeCode)}>{allTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
         <Field label="요청 내용 (자유 문장)"><textarea className="input" rows={4} value={text} onChange={e => setText(e.target.value)} placeholder="예: 혼자 사시는 80대 어르신인데 보일러가 고장 나 난방비도 없고 쌀도 떨어졌어요" /></Field>
         <button className="btn btn-primary" onClick={analyze} disabled={busy}>{busy ? '분석 중…' : <><Icon as={Sparkles} size={15} />AI로 분석</>}</button>
       </section>
@@ -94,7 +95,7 @@ export function RequestForm({ initial, onSaved }: { initial?: PersonRef; onSaved
               <span className="chip">{pv.source === 'llm' ? <><Icon as={Sparkles} size={12} />AI</> : '규칙 분석'}</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <Field label="유형(수정 가능)"><select className="input" value={pv.type} onChange={e => { setPv({ ...pv, type: e.target.value as TypeCode }); setCategory('') }}>{TYPE_ORDER.map(t => <option key={t} value={t}>{TYPE_META[t].name}</option>)}</select></Field>
+              <Field label="유형(수정 가능)"><select className="input" value={pv.type} onChange={e => { setPv({ ...pv, type: e.target.value as TypeCode }); setCategory('') }}>{allTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
               <Field label="세부분류(수정 가능)"><CategorySelect codes={codes} type={pv.type} value={category} onChange={setCategory} /></Field>
             </div>
           </>
@@ -107,7 +108,7 @@ export function RequestForm({ initial, onSaved }: { initial?: PersonRef; onSaved
 
 export function ResourceForm({ onSaved }: { onSaved?: () => void }) {
   const ui = useUi(); const qc = useQueryClient()
-  const codes = useQuery({ queryKey: ['codes'], queryFn: () => api.get<CodeTable>('/api/codes'), staleTime: Infinity }).data
+  const { codes, types: allTypes } = useTypeMeta()
   const [text, setText] = useState(''); const [pv, setPv] = useState<ResPreview | null>(null); const [busy, setBusy] = useState(false)
   const [f, setF] = useState({ donor: '', phone: '', addr: '', description: '', type: 'MF' as TypeCode, category: '', qty: 1, price: 0, expires: '', color: '' })
   const fileRef = useRef<HTMLInputElement>(null)
@@ -154,7 +155,7 @@ export function ResourceForm({ onSaved }: { onSaved?: () => void }) {
         <h3 className="font-bold">자원 정보</h3>
         <Field label="자원 내용"><input className="input" value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="유형"><select className="input" value={f.type} onChange={e => setF({ ...f, type: e.target.value as TypeCode, category: '' })}>{TYPE_ORDER.map(t => <option key={t} value={t}>{TYPE_META[t].name}</option>)}</select></Field>
+          <Field label="유형"><select className="input" value={f.type} onChange={e => setF({ ...f, type: e.target.value as TypeCode, category: '' })}>{allTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
           <Field label="세부분류"><CategorySelect codes={codes} type={f.type} value={f.category} onChange={v => setF({ ...f, category: v })} /></Field>
           <Field label="수량"><input className="input" type="number" min={1} value={f.qty} onChange={e => setF({ ...f, qty: Math.max(1, Number(e.target.value)) })} /></Field>
           <Field label="단가(원)"><input className="input" type="number" min={0} value={f.price} onChange={e => setF({ ...f, price: Math.max(0, Number(e.target.value)) })} /></Field>

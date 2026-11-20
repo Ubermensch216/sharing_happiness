@@ -25,6 +25,8 @@ export function useServerEvents() {
         case 'allocations_changed':
           qc.invalidateQueries({ queryKey: ['board'] })
           qc.invalidateQueries({ queryKey: ['dashboard'] })
+          qc.invalidateQueries({ queryKey: ['match-preview'] })
+          qc.invalidateQueries({ queryKey: ['person-summary'] })
           break
       }
     }

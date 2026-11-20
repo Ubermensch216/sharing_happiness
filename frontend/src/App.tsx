@@ -10,13 +10,20 @@ import { Icon, Leaf, Search, Settings } from './components/icons'
 import type { AiStatus, Board, Branding } from './types'
 
 const BoardPage = lazy(() => import('./features/board/BoardPage'))
+const IntakePage = lazy(() => import('./features/intake/IntakePage'))
 const RegistryPage = lazy(() => import('./features/registry/RegistryPage'))
 const ReviewPage = lazy(() => import('./features/review/ReviewPage'))
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'))
 
-// 주 메뉴(동일 폭 4칸). 설정은 우측 상단 아이콘 버튼으로 따로 둔다.
-const NAV: [Page, string][] = [['dashboard', '현황'], ['board', '매칭 보드'], ['review', 'AI 검토함'], ['registry', '등록/관리']]
+// 주 메뉴(동일 폭 5칸). 설정은 우측 상단 아이콘 버튼으로 따로 둔다.
+const NAV: [Page, string][] = [
+  ['dashboard', '현황'],
+  ['intake', '요청 등록'],
+  ['board', '매칭 보드'],
+  ['registry', '등록/관리'],
+  ['review', 'AI 검토함'],
+]
 
 /** 이번 달 매칭률 원형 그래프. 글자·트랙은 currentColor 를 따라 선택된(반전된) 메뉴 버튼 위에서도 보인다. */
 function Ring({ percent, size = 30, onDark = false }: { percent: number; size?: number; onDark?: boolean }) {
@@ -112,6 +119,7 @@ export default function App() {
       <main className="mx-auto max-w-[1800px] px-4 py-4">
         <ErrorBoundary resetKey={ui.page}>
           <Suspense fallback={<p role="status" className="p-8 text-center">불러오는 중…</p>}>
+            {ui.page === 'intake' && <IntakePage />}
             {ui.page === 'board' && <BoardPage />}
             {ui.page === 'registry' && <RegistryPage />}
             {ui.page === 'review' && <ReviewPage />}

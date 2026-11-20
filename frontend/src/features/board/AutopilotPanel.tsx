@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../../api'
-import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
+import { useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
 import type { TypeCode } from '../../types'
 import { Icon, TypeIcon, Sparkles } from '../../components/icons'
@@ -8,6 +8,7 @@ import { Icon, TypeIcon, Sparkles } from '../../components/icons'
 /** AI 자동 배치: 범위(전체/유형)와 전략(긴급 우선 ↔ 공평 분배)만 노출한다. */
 export function AutopilotPanel({ month, selectedResource, onDone }: { month: string; selectedResource: number | null; onDone: (n: number) => void }) {
   const ui = useUi()
+  const { types: allTypes } = useTypeMeta()
   const [types, setTypes] = useState<TypeCode[]>([])
   const [busy, setBusy] = useState(false)
   const [onlySel, setOnlySel] = useState(false)
@@ -30,10 +31,10 @@ export function AutopilotPanel({ month, selectedResource, onDone }: { month: str
     <section className="card p-3" aria-label="AI 자동 배치">
       <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold"><Icon as={Sparkles} size={16} style={{ color: 'var(--sage)' }} />AI 자동 배치</h3>
       <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="대상 유형">
-        {TYPE_ORDER.map(t => (
-          <button key={t} type="button" aria-pressed={types.includes(t)} onClick={() => toggle(t)} className="chip"
-            style={types.includes(t) ? { background: 'var(--sage-soft)', color: 'var(--sage)', borderColor: 'var(--sage)' } : undefined}>
-            <TypeIcon type={t} size={13} />{TYPE_META[t].short}
+        {allTypes.map(t => (
+          <button key={t.code} type="button" aria-pressed={types.includes(t.code)} onClick={() => toggle(t.code)} className="chip"
+            style={types.includes(t.code) ? { background: 'var(--sage-soft)', color: 'var(--sage)', borderColor: 'var(--sage)' } : undefined}>
+            <TypeIcon type={t.code} size={13} />{t.short}
           </button>
         ))}
       </div>

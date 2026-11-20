@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from .. import config
@@ -7,6 +8,17 @@ from ..codes import CATEGORY_LABELS, TYPE_ICONS, TYPES
 from ..db.models import Allocation, Donor, Person, Request, Resource
 from ..matching import eligibility as el
 from ..matching.context import MatchContext
+
+
+_CAT_CODE_RE = re.compile(r"\b([A-Z]{2}_[A-Z]+)\b")
+
+
+def humanize_review_reason(reason: str, cat_labels: dict[str, str] | None = None) -> str:
+    """기존에 코드(예: MD_BILL)로 저장된 검토 사유도 화면에는 한글 분류명으로 보여 준다."""
+    if not reason:
+        return ""
+    labels = cat_labels or CATEGORY_LABELS
+    return _CAT_CODE_RE.sub(lambda m: labels.get(m.group(1), m.group(1)), reason)
 
 
 def mask_name(name: str) -> str:
@@ -28,7 +40,8 @@ def d(v: date | None) -> str | None:
 
 def person_out(p: Person, mask: bool) -> dict:
     return {"id": p.id, "name": mask_name(p.name) if mask else p.name, "protection_class": p.protection_class,
-            "district": p.district, "birth_year": p.birth_year, "household_note": "" if mask else p.household_note,
+            "district": p.district, "birth_year": p.birth_year, "birth_date": d(p.birth_date),
+            "household_note": "" if mask else p.household_note,
             "phone": mask_phone(p.phone) if (mask and p.phone) else p.phone, "history_only": p.history_only}
 
 
@@ -41,7 +54,7 @@ def request_out(r: Request, p: Person, mask: bool, today: date | None = None, dr
         "category": r.category, "detail": r.detail, "requested_at": d(r.requested_at), "month": r.month,
         "wait_days": wait, "status": r.status, "ai_status": r.ai_status, "ai_needs": r.ai_needs or [],
         "ai_urgency": r.ai_urgency, "ai_tags": r.ai_tags or [], "ai_summary": r.ai_summary,
-        "ai_confidence": r.ai_confidence, "review_reason": r.review_reason, "reviewed": r.reviewed,
+        "ai_confidence": r.ai_confidence, "review_reason": humanize_review_reason(r.review_reason), "reviewed": r.reviewed,
         "draft_ids": draft_ids or [],
     }
 
@@ -54,18 +67,20 @@ def donor_out(dn: Donor | None, mask: bool) -> dict | None:
             "addr": (dn.district or "") if mask else dn.addr}
 
 
-def resource_out(r: Resource, mask: bool, ctx: MatchContext | None = None) -> dict:
+def resource_out(r: Resource, mask: bool, ctx: MatchContext | None = None, cat_labels: dict[str, str] | None = None) -> dict:
+    labels = cat_labels or CATEGORY_LABELS
     drafted = ctx.draft_qty_by_resource.get(r.id, 0) if ctx else 0
     days = el.expiry_days(ctx, r) if ctx else ((r.expires_at - config.today()).days if r.expires_at else None)
     return {
         "id": r.id, "type": r.type, "type_icon": TYPE_ICONS.get(r.type, ""), "category": r.category,
-        "category_label": CATEGORY_LABELS.get(r.category, r.category), "description": r.description,
+        "category_label": labels.get(r.category, r.category), "description": r.description,
         "color": r.color or "", "donor": donor_out(r.donor, mask), "unit_price": r.unit_price, "qty_total": r.qty_total,
         "qty_allocated": r.qty_allocated, "qty_drafted": drafted, "qty_remaining": r.qty_remaining,
         "qty_free": max(0, r.qty_remaining - drafted), "expires_at": d(r.expires_at), "expiry_days": days,
         "expiring_soon": bool(ctx and el.is_expiring_soon(ctx, r)), "expired": days is not None and days < 0,
         "donated_at": d(r.donated_at), "month": r.month, "version": r.version, "ai_status": r.ai_status,
-        "ai_category": r.ai_category, "ai_tags": r.ai_tags or [], "review_reason": r.review_reason, "reviewed": r.reviewed,
+        "ai_category": r.ai_category, "ai_category_label": labels.get(r.ai_category, r.ai_category),
+        "ai_tags": r.ai_tags or [], "review_reason": humanize_review_reason(r.review_reason, labels), "reviewed": r.reviewed,
     }
 
 

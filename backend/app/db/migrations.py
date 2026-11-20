@@ -16,7 +16,17 @@ def _add_resource_color(s: Session) -> None:
         s.execute(text("ALTER TABLE resource ADD COLUMN color VARCHAR(12) NOT NULL DEFAULT ''"))
 
 
-MIGRATIONS: list[tuple[int, Callable[[Session], None]]] = [(2, _add_resource_color)]
+def _add_person_birth_date(s: Session) -> None:
+    """v3: 대상자 생년월일 컬럼."""
+    cols = {row[1] for row in s.execute(text("PRAGMA table_info(person)"))}
+    if "birth_date" not in cols:
+        s.execute(text("ALTER TABLE person ADD COLUMN birth_date DATE"))
+
+
+MIGRATIONS: list[tuple[int, Callable[[Session], None]]] = [
+    (2, _add_resource_color),
+    (3, _add_person_birth_date),
+]
 
 
 def run_migrations(s: Session, target: int) -> None:

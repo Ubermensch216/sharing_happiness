@@ -61,7 +61,8 @@ def update_settings(s: Session, patch: dict[str, Any]) -> dict[str, Any]:
             if not 0.0 <= value <= 1.0:
                 raise ValueError("strategy 는 0~1 입니다")
         elif key == "cooldown_by_type":
-            if not isinstance(value, dict) or any(k not in TYPES or int(v) < 0 for k, v in value.items()):
+            valid_types = set(catalog.type_codes(s))
+            if not isinstance(value, dict) or any(k not in valid_types or int(v) < 0 for k, v in value.items()):
                 raise ValueError("cooldown_by_type 형식이 올바르지 않습니다")
             value = {k: int(v) for k, v in value.items()}
         elif key == "district_adjacency":

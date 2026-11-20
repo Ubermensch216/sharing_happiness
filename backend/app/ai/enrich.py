@@ -110,7 +110,7 @@ async def enrich_request(s: Session, request_id: int, client: OllamaClient | Non
             req.embedding = to_blob(vec)
         reasons = []
         if req.ai_confidence is not None and req.ai_confidence < CONF_REVIEW:
-            reasons.append(f"AI 신뢰도 낮음({req.ai_confidence:.2f})")
+            reasons.append(f"AI 분석 신뢰도가 낮음({round(req.ai_confidence * 100)}%) — 직접 확인이 필요합니다")
         types = {n["type"] for n in req.ai_needs}
         if types and req.type not in types:
             reasons.append(f"등록 유형({TYPES.get(req.type, req.type)})과 AI 판정({', '.join(TYPES[t] for t in sorted(types))})이 다름")
@@ -173,7 +173,9 @@ async def enrich_resource(s: Session, resource_id: int, client: OllamaClient | N
         reasons: list[str] = []
         # '기타(_ETC)' 는 포괄 분류라 제안으로서 정보가 없으므로, 구체 분류끼리 어긋날 때만 검토 대상으로 올린다
         if suggested and suggested != category and not category.endswith("_ETC") and not suggested.endswith("_ETC"):
-            reasons.append(f"분류({category})와 내용('{desc}')이 어긋남 → AI 제안: {suggested}")
+            cur_label = CATEGORY_LABELS.get(category, category)
+            sug_label = CATEGORY_LABELS.get(suggested, suggested)
+            reasons.append(f"현재 분류('{cur_label}')와 내용('{desc}')이 어긋남 → AI 제안: '{sug_label}'")
         res.review_reason = " / ".join(reasons)
         res.reviewed = False if reasons else res.reviewed
         _record_job(s, "resource_analysis", "resource", res.id, text, t0,

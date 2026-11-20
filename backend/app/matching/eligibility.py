@@ -20,9 +20,9 @@ class Violation:
 
 
 def request_types(req: Request) -> set[str]:
-    """요청이 충족 가능한 유형 집합: 등록 유형 ∪ AI 가 추출한 needs 유형."""
-    types = {req.type}
-    if req.ai_status == "done" and req.ai_needs:
+    """요청이 충족 가능한 유형 집합: 등록 유형 ∪ AI/규칙이 추출한 needs 유형."""
+    types = {req.type} if req.type else set()
+    if req.ai_status in ("done", "fallback") and req.ai_needs:
         types |= {n.get("type") for n in req.ai_needs if n.get("type")}
     return types
 

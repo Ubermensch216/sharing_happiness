@@ -1,7 +1,7 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import type { Candidate, ResourceCardData } from '../../types'
 import { TypeChip } from '../../components/ui'
-import { colorVar } from '../../design/tokens'
+import { colorVar, resourceCode } from '../../design/tokens'
 import { Icon, TypeIcon, Lock, Hourglass } from '../../components/icons'
 
 export function Gauge({ r }: { r: Pick<ResourceCardData, 'qty_total' | 'qty_allocated' | 'qty_drafted'> }) {
@@ -28,7 +28,8 @@ export function DeckCardView({ r, lift, score, selected }: { r: ResourceCardData
       <span aria-hidden className="absolute bottom-2.5 left-2 top-2.5 w-1.5 rounded-full" style={{ background: colorVar(r.color) }} />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-1 text-sm font-bold"><TypeIcon type={r.type} size={16} /><span className="truncate">{r.description || r.category_label}</span></div>
+          <div className="font-mono text-[11px] font-semibold leading-tight" style={{ color: 'var(--muted)' }}>{resourceCode(r.id)}</div>
+          <div className="mt-0.5 flex items-center gap-1 text-sm font-bold"><TypeIcon type={r.type} size={16} /><span className="truncate">{r.description || r.category_label}</span></div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs" style={{ color: 'var(--muted)' }}>
             <TypeChip type={r.type} label={r.category_label} />
             {r.donor && <span className="truncate">{r.donor.name} 기탁</span>}
@@ -64,7 +65,7 @@ export function DeckCard({ r, selected, score, onSelect }: { r: ResourceCardData
   const disabled = r.qty_free <= 0 || r.expired
   return (
     <div ref={el => { drag.setNodeRef(el); drop.setNodeRef(el) }} {...drag.attributes} {...drag.listeners}
-      aria-label={`${r.description} 자원 카드, 남은 수량 ${r.qty_free}. 스페이스로 집고 방향키로 사람 카드로 이동`}
+      aria-label={`${resourceCode(r.id)} ${r.description} 자원 카드, 남은 수량 ${r.qty_free}. 스페이스로 집고 방향키로 사람 카드로 이동`}
       className={`deck-card touch-none select-none ${drag.isDragging ? 'dragging-src' : ''} ${disabled ? 'opacity-70' : 'cursor-grab'}`}
       style={{ outline: drop.isOver ? '3px solid var(--sage)' : undefined, borderRadius: 14 }}
       onClick={onSelect}>

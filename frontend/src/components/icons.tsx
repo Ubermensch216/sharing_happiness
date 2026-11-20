@@ -1,16 +1,19 @@
 import type { CSSProperties } from 'react'
 import {
   Utensils, House, Wallet, ShoppingBasket, Stethoscope, Shapes, CircleHelp,
+  BookOpen, HeartHandshake, Gift, Car, Shirt, Wrench, Briefcase, Package, Baby,
   Clock as ClockIcon, ShieldCheck, Scale, MapPin, Target,
   type LucideIcon,
 } from 'lucide-react'
+import { useCodes } from '../lib/useCodes'
 import type { Chip } from '../types'
 
 export {
   Sparkles, TriangleAlert, Lock, Check, X, Undo2, Redo2, Moon, Sun, CircleCheck, CircleDashed, Search, Leaf,
   ClipboardPen, ScanSearch, ChartColumn, FolderCog, Settings, ClipboardList, ClipboardCheck, Hourglass, Package, Users, Truck,
-  Trash2, Camera, Bot, PartyPopper, User, ArrowLeft, LayoutDashboard, Info, Columns3, CalendarClock, Minus, Plus, Download, Printer, Circle, FileText, Clock,
-  Pencil, SlidersHorizontal, Database, Server, MapPin, ShieldCheck, ChevronUp, ChevronDown,
+  Trash2, Camera, Bot, PartyPopper, User, UserPlus, UserCheck, ArrowLeft, ArrowRight, RotateCcw, Phone, History, Zap,
+  LayoutDashboard, Info, Columns3, CalendarClock, Minus, Plus, Download, Printer, Circle, FileText, Clock,
+  Pencil, SlidersHorizontal, Database, Server, MapPin, ShieldCheck, ChevronUp, ChevronDown, ArrowUpDown,
 } from 'lucide-react'
 export type { LucideIcon }
 
@@ -24,8 +27,23 @@ export function Icon({ as: C, size = 16, className = '', style }: { as: LucideIc
 export const TYPE_ICON: Record<string, LucideIcon> = {
   MF: Utensils, HS: House, CS: Wallet, ES: ShoppingBasket, MD: Stethoscope, OS: Shapes,
 }
-export function TypeIcon({ type, size = 16, className }: { type: string; size?: number; className?: string }) {
-  return <Icon as={TYPE_ICON[type] ?? CircleHelp} size={size} className={className} />
+export const TYPE_ICON_BY_NAME: Record<string, LucideIcon> = {
+  utensils: Utensils, house: House, wallet: Wallet, 'shopping-basket': ShoppingBasket,
+  stethoscope: Stethoscope, shapes: Shapes, 'book-open': BookOpen, 'heart-handshake': HeartHandshake,
+  gift: Gift, car: Car, shirt: Shirt, wrench: Wrench, briefcase: Briefcase, package: Package, baby: Baby,
+}
+export const TYPE_ICON_CHOICES: { key: string; label: string }[] = [
+  { key: 'utensils', label: '식품' }, { key: 'house', label: '주거' }, { key: 'wallet', label: '현금' },
+  { key: 'shopping-basket', label: '생필품' }, { key: 'stethoscope', label: '의료' }, { key: 'book-open', label: '교육' },
+  { key: 'heart-handshake', label: '돌봄' }, { key: 'gift', label: '후원' }, { key: 'car', label: '교통' },
+  { key: 'shirt', label: '의류' }, { key: 'wrench', label: '수리' }, { key: 'briefcase', label: '일자리' },
+  { key: 'package', label: '물품' }, { key: 'baby', label: '아동' }, { key: 'shapes', label: '기타' },
+]
+export function TypeIcon({ type, icon, size = 16, className }: { type: string; icon?: string; size?: number; className?: string }) {
+  const codes = useCodes()
+  const iconKey = icon ?? codes?.types.find(t => t.code === type)?.icon
+  const Comp = (iconKey && TYPE_ICON_BY_NAME[iconKey]) || TYPE_ICON[type] || CircleHelp
+  return <Icon as={Comp} size={size} className={className} />
 }
 
 /** 점수 요소(설명 칩) 아이콘 */

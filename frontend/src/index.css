@@ -53,14 +53,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn-primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
 .btn-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn-sage { background: var(--sage); color: #ffffff; border-color: transparent; }
+.btn-sage:hover:not(:disabled) { background: var(--sage); filter: brightness(1.08); }
+[data-theme="dark"] .btn-sage { color: #1b1916; }
 .btn-sm { min-height: 36px; padding: 0 .7rem; font-size: .875rem; }
 .input { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 .75rem; background: var(--surface); width: 100%; }
 textarea.input { padding: .6rem .75rem; }
-/* 주 메뉴: 모든 항목이 같은 폭. 좁은 화면에서는 2열로 접는다. */
-.main-nav { display: grid; grid-template-columns: repeat(4, 9.5rem); gap: .25rem; }
+/* 주 메뉴: 5칸 동일 폭. 중간 화면에서는 3열, 좁은 화면에서는 2열로 접는다. */
+.main-nav { display: grid; grid-template-columns: repeat(5, minmax(7.4rem, 8.8rem)); gap: .25rem; }
 /* 메뉴 이름 글자는 기존(.875rem)보다 30% 크게 */
-.main-nav .btn { width: 100%; min-height: 40px; padding: 0 .5rem; white-space: nowrap; font-size: 1.1375rem; }
-@media (max-width: 720px) { .main-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; } }
+.main-nav .btn { width: 100%; min-height: 40px; padding: 0 .45rem; white-space: nowrap; font-size: 1.1rem; }
+@media (max-width: 900px) { .main-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; } }
+@media (max-width: 560px) { .main-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; } }
 /* 헤더 AI 표시등: 꺼짐=회색, 준비됨=초록 불이 들어온 상태, 분석 중=천천히 깜빡임 */
 .ai-light { font-size: 1.125rem; font-weight: 800; letter-spacing: .04em; line-height: 1; color: var(--muted); cursor: default; user-select: none; transition: color .2s, text-shadow .2s; }
 .ai-light.on { color: var(--sage); text-shadow: 0 0 5px color-mix(in srgb, var(--sage) 80%, transparent), 0 0 12px color-mix(in srgb, var(--sage) 55%, transparent); }
@@ -117,14 +121,45 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
 table.tbl th { text-align: left; font-weight: 700; padding: .55rem .6rem; background: var(--surface-2); position: sticky; top: 0; border-bottom: 1px solid var(--line); }
 table.tbl td { padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 
-/* 자원 덱 상단 고정 패널: 아래로 스크롤되는 카드가 패널 밑에 깔려 있음을 그림자·페이드로 보여 준다 */
+/* 자원 덱 상단 고정 패널: 아래로 스크롤되는 카드가 패널 밑에 깔려 있음을 깊은 그늘(그림자)로 명확히 보여 준다 */
 @media (min-width: 1024px) {
-  .deck-pinned { position: sticky; top: 0; z-index: 10; padding-bottom: 14px; margin-bottom: -14px; pointer-events: none;
-    background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(100% - 14px), transparent 100%); }
-  .deck-pinned > .card { pointer-events: auto;
-    box-shadow: 0 2px 4px rgb(60 40 10 / .12), 0 10px 22px rgb(60 40 10 / .22); }
+  .deck-pinned { position: sticky; top: 0; z-index: 10; pointer-events: none;
+    /* 상단 둥근 모서리 뒤로 스크롤 카드가 비치지 않게 위쪽만 바탕색으로 가리고, 아래쪽은 투명하게 두어 그림자가 카드 위에 바로 드리우게 한다 */
+    background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(100% - 14px), transparent calc(100% - 14px)); }
+  .deck-pinned::after { content: ""; position: absolute; left: 0; right: 0; top: calc(100% - 6px); height: 34px;
+    pointer-events: none; z-index: 0; opacity: 0; transition: opacity .18s ease-out;
+    background: linear-gradient(to bottom, rgb(32 20 6 / .36) 0%, rgb(32 20 6 / .24) 36%, rgb(32 20 6 / .10) 70%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%); }
+  .deck-pinned.overlapping::after { opacity: 1; }
+  .deck-pinned > .card { position: relative; z-index: 1; pointer-events: auto;
+    border-color: color-mix(in srgb, var(--line) 72%, var(--text) 28%);
+    box-shadow: 0 2px 6px rgb(40 26 8 / .14), 0 8px 18px -2px rgb(40 26 8 / .18);
+    transition: box-shadow .18s ease-out, border-color .18s ease-out; }
+  .deck-pinned.overlapping > .card {
+    border-color: color-mix(in srgb, var(--line) 55%, var(--text) 45%);
+    box-shadow: 0 2px 5px rgb(28 16 4 / .34), 0 10px 20px -3px rgb(28 16 4 / .44), 0 20px 32px -6px rgb(28 16 4 / .28); }
+  :root[data-theme="dark"] .deck-pinned::after {
+    background: linear-gradient(to bottom, rgb(0 0 0 / .78) 0%, rgb(0 0 0 / .52) 36%, rgb(0 0 0 / .22) 70%, transparent 100%); }
+  :root[data-theme="dark"] .deck-pinned > .card {
+    border-color: color-mix(in srgb, var(--line) 74%, var(--text) 26%);
+    box-shadow: 0 2px 6px rgb(0 0 0 / .5), 0 10px 22px -2px rgb(0 0 0 / .62); }
+  :root[data-theme="dark"] .deck-pinned.overlapping > .card {
+    border-color: color-mix(in srgb, var(--line) 58%, var(--text) 42%);
+    box-shadow: 0 2px 6px rgb(0 0 0 / .78), 0 12px 24px -2px rgb(0 0 0 / .9), 0 22px 36px -4px rgb(0 0 0 / .74); }
 }
-@media (min-width: 1024px) and (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .deck-pinned > .card { box-shadow: 0 2px 4px rgb(0 0 0 / .5), 0 10px 22px rgb(0 0 0 / .55); }
-}
-:root[data-theme="dark"] .deck-pinned > .card { box-shadow: 0 2px 4px rgb(0 0 0 / .5), 0 10px 22px rgb(0 0 0 / .55); }
+
+/* 요청 등록 · AI 매칭 워크벤치 카드 및 하단 실행 바 */
+.match-card { --g: 0; position: relative; transition: border-color .16s, box-shadow .16s, background .16s, transform .14s;
+  background: color-mix(in srgb, var(--sage) calc(var(--g) * 14%), var(--surface)); }
+.match-card:hover { border-color: color-mix(in srgb, var(--sage) 60%, var(--line)); }
+.match-card.selected { border-color: var(--sage); background: color-mix(in srgb, var(--sage) 16%, var(--surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sage) 45%, transparent), var(--shadow); }
+.match-card.ineligible { opacity: .78; background: var(--surface); }
+.match-card.ineligible:hover { opacity: 1; }
+.match-card.disabled-hard { opacity: .48; filter: grayscale(.5); }
+.intake-dock { position: sticky; bottom: 0; z-index: 20;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 -4px 18px rgb(60 40 10 / .10), var(--shadow); }
+[data-theme="dark"] .intake-dock { box-shadow: 0 -4px 20px rgb(0 0 0 / .45), var(--shadow); }

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..ai.queue import broker
-from ..codes import TYPES, code_table
+from ..codes import TYPES, code_table, type_of_category
 from ..db.models import Allocation, AuditLog, ProposalBatch, Request, Resource
 from ..matching.context import MatchContext
 from ..matching import eligibility as el
@@ -33,11 +33,8 @@ def health():
 
 @router.get("/codes")
 def codes(db: Session = Depends(get_db)):
-    """코드표. 보호구분·행정동은 화면에서 관리하는 값이라 DB(설정)에서 가져온다."""
-    t = code_table()
-    t["protection_classes"] = catalog.protection_names(db)
-    t["districts"] = catalog.district_names(db)
-    return t
+    """코드표. 자원 유형·세부분류·보호구분·행정동은 DB(설정)에서 가져온다."""
+    return catalog.code_table(db)
 
 
 # ---------------- 설정 ----------------
@@ -80,8 +77,9 @@ def review_list(reveal: bool = False, db: Session = Depends(get_db)):
     reqs = db.execute(select(Request).where(Request.review_reason != "", Request.reviewed.is_(False))
                       .order_by(Request.id)).scalars().all()
     ress = db.scalars(select(Resource).where(Resource.review_reason != "", Resource.reviewed.is_(False)).order_by(Resource.id)).all()
-    items = [{"kind": "request", "id": r.id, "reason": r.review_reason, "detail": ser.request_out(r, r.person, mask)} for r in reqs]
-    items += [{"kind": "resource", "id": r.id, "reason": r.review_reason, "detail": ser.resource_out(r, mask)} for r in ress]
+    cat_labels = catalog.category_labels(db)
+    items = [{"kind": "request", "id": r.id, "reason": ser.humanize_review_reason(r.review_reason, cat_labels), "detail": ser.request_out(r, r.person, mask)} for r in reqs]
+    items += [{"kind": "resource", "id": r.id, "reason": ser.humanize_review_reason(r.review_reason, cat_labels), "detail": ser.resource_out(r, mask, cat_labels=cat_labels)} for r in ress]
     return {"count": len(items), "items": items}
 
 
@@ -95,12 +93,13 @@ def review_resolve(kind: str, item_id: int, body: dict, request: HttpRequest, db
         r = db.get(Resource, item_id)
         if r is None:
             raise HTTPException(404, "자원을 찾을 수 없습니다")
-        before = r.category
+        before = {"type": r.type, "category": r.category}
         if action == "accept_ai" and r.ai_category:
             r.category = r.ai_category
+            r.type = type_of_category(r.ai_category) or r.type
             r.version += 1
         r.reviewed = True
-        audit.log(db, "review.resource", "resource", r.id, before={"category": before}, after={"category": r.category, "action": action}, actor=actor(request))
+        audit.log(db, "review.resource", "resource", r.id, before=before, after={"type": r.type, "category": r.category, "action": action}, actor=actor(request))
     elif kind == "request":
         q = db.get(Request, item_id)
         if q is None:
@@ -137,10 +136,12 @@ def dashboard(month: str | None = None, reveal: bool = False, db: Session = Depe
     supply: dict[str, int] = defaultdict(int)
     for r in ctx.resources.values():
         supply[r.type] += ctx.stock_left(r.id) if r.expires_at is None or r.expires_at >= ctx.today else 0
-    demand_supply = [{"type": t, "name": TYPES[t], "open_requests": demand.get(t, 0), "stock": supply.get(t, 0)} for t in TYPES]
-    expiring = [ser.resource_out(r, mask, ctx) for r in ctx.resources.values() if el.is_expiring_soon(ctx, r) and r.qty_remaining > 0]
+    type_names = catalog.type_names(db)
+    cat_labels = catalog.category_labels(db)
+    demand_supply = [{"type": t, "name": name, "open_requests": demand.get(t, 0), "stock": supply.get(t, 0)} for t, name in type_names.items()]
+    expiring = [ser.resource_out(r, mask, ctx, cat_labels=cat_labels) for r in ctx.resources.values() if el.is_expiring_soon(ctx, r) and r.qty_remaining > 0]
     expired = sum(1 for r in ctx.resources.values() if r.expires_at and r.expires_at < ctx.today and r.qty_remaining > 0)
-    low = [ser.resource_out(r, mask, ctx) for r in ctx.resources.values()
+    low = [ser.resource_out(r, mask, ctx, cat_labels=cat_labels) for r in ctx.resources.values()
            if 0 < r.qty_remaining <= max(1, round(r.qty_total * 0.2))][:10]
     review_n = (db.scalar(select(func.count()).select_from(Request).where(Request.review_reason != "", Request.reviewed.is_(False))) or 0) + \
                (db.scalar(select(func.count()).select_from(Resource).where(Resource.review_reason != "", Resource.reviewed.is_(False))) or 0)
@@ -160,7 +161,7 @@ def dashboard(month: str | None = None, reveal: bool = False, db: Session = Depe
         "month": m, "today": ctx.today.isoformat(),
         "counts": {"open_requests": len(reqs), "resources_with_stock": sum(1 for r in ctx.resources.values() if r.qty_remaining > 0),
                    "confirmed_this_month": len(conf), "amount_this_month": total_amount, "review": review_n},
-        "by_type": [{"type": t, "name": TYPES[t], **v} for t, v in by_type.items()],
+        "by_type": [{"type": t, "name": type_names.get(t, t), **v} for t, v in by_type.items()],
         "demand_supply": demand_supply, "long_waiters": long_wait, "expiring": expiring, "expired_count": expired,
         "low_stock": low, "ai_acceptance": kpi, "briefing": {"lines": lines, "source": "rules"},
     }
