@@ -4,7 +4,7 @@ export interface Violation { code: string; message: string; overridable: boolean
 export interface Chip { key: string; label: string; points: number }
 
 export interface ResourceCardData {
-  id: number; type: TypeCode; type_icon: string; category: string; category_label: string; description: string
+  id: number; type: TypeCode; type_icon: string; category: string; category_label: string; description: string; color: string
   donor: { id: number; name: string; district: string } | null
   unit_price: number; qty_total: number; qty_allocated: number; qty_drafted: number; qty_remaining: number; qty_free: number
   expires_at: string | null; expiry_days: number | null; expiring_soon: boolean; expired: boolean
@@ -52,6 +52,9 @@ export interface Settings {
   weights: Record<string, number>; strategy: number; min_auto_score: number; expiry_soon_days: number
   district_adjacency: string[][]; backup_keep: number
 }
+
+/** 헤더에 표시하는 기관 정보 (설정 메뉴에서 등록) */
+export interface Branding { org_name: string; logo_url: string | null }
 
 export interface AiStatus {
   enabled: boolean; available: boolean; embed_available: boolean

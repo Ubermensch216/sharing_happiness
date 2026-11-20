@@ -3,11 +3,20 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .models import Setting
 
-MIGRATIONS: list[tuple[int, Callable[[Session], None]]] = []
+
+def _add_resource_color(s: Session) -> None:
+    """v2: 자원 카드 색상 컬럼. 새 DB 는 create_all 이 이미 만들었으므로 없을 때만 추가한다."""
+    cols = {row[1] for row in s.execute(text("PRAGMA table_info(resource)"))}
+    if "color" not in cols:
+        s.execute(text("ALTER TABLE resource ADD COLUMN color VARCHAR(12) NOT NULL DEFAULT ''"))
+
+
+MIGRATIONS: list[tuple[int, Callable[[Session], None]]] = [(2, _add_resource_color)]
 
 
 def run_migrations(s: Session, target: int) -> None:

@@ -6,8 +6,8 @@ import { useServerEvents } from './lib/sse'
 import { Toasts } from './components/Toasts'
 import { CommandPalette } from './components/CommandPalette'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { Icon, Leaf, Search, Bot, Columns3, ClipboardList, ScanSearch, ChartColumn, Settings, type LucideIcon } from './components/icons'
-import type { AiStatus, Board } from './types'
+import { Icon, Leaf, Search, Settings } from './components/icons'
+import type { AiStatus, Board, Branding } from './types'
 
 const BoardPage = lazy(() => import('./features/board/BoardPage'))
 const RegistryPage = lazy(() => import('./features/registry/RegistryPage'))
@@ -16,9 +16,7 @@ const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'))
 
 // 주 메뉴(동일 폭 4칸). 설정은 우측 상단 아이콘 버튼으로 따로 둔다.
-const NAV: [Page, string, LucideIcon][] = [
-  ['dashboard', '현황', ChartColumn], ['board', '매칭 보드', Columns3], ['registry', '등록/관리', ClipboardList], ['review', 'AI 검토함', ScanSearch],
-]
+const NAV: [Page, string][] = [['dashboard', '현황'], ['board', '매칭 보드'], ['review', 'AI 검토함'], ['registry', '등록/관리']]
 
 /** 이번 달 매칭률 원형 그래프. 글자·트랙은 currentColor 를 따라 선택된(반전된) 메뉴 버튼 위에서도 보인다. */
 function Ring({ percent, size = 30, onDark = false }: { percent: number; size?: number; onDark?: boolean }) {
@@ -45,7 +43,12 @@ export default function App() {
   const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<AiStatus>('/api/ai/status'), refetchInterval: 10000 })
   const queue = useQuery({ queryKey: ['ai-queue'], queryFn: () => Promise.resolve(null as any), enabled: false, initialData: ai.data?.queue })
   const review = useQuery({ queryKey: ['review'], queryFn: () => api.get<{ count: number }>('/api/review') })
+  const branding = useQuery({ queryKey: ['branding'], queryFn: () => api.get<Branding>('/api/branding'), staleTime: Infinity }).data
   const [party, setParty] = useState(false)
+  const [logoBroken, setLogoBroken] = useState<string | null>(null)   // 불러오지 못한 아이콘 주소(깨진 이미지 대신 기본 아이콘)
+  const orgName = branding?.org_name ?? ''
+  const logoUrl = branding?.logo_url && branding.logo_url !== logoBroken ? branding.logo_url : null
+  useEffect(() => { document.title = orgName ? `행복나눔 매칭 · ${orgName}` : '행복나눔 매칭' }, [orgName])
 
   useEffect(() => { document.documentElement.dataset.theme = ui.theme }, [ui.theme])
   useEffect(() => { document.documentElement.dataset.scale = String(ui.fontScale) }, [ui.fontScale])
@@ -74,29 +77,32 @@ export default function App() {
         <div className="mx-auto flex max-w-[1800px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
           <div className="flex items-center gap-3">
             <h1 className="flex items-center gap-2.5 text-[1.6875rem] font-extrabold leading-tight tracking-tight">
-              <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: 'var(--sage)', color: '#fff' }}><Icon as={Leaf} size={22} /></span>
+              {logoUrl
+                ? <img src={logoUrl} alt="" className="h-9 w-9 rounded-xl object-contain" onError={() => setLogoBroken(logoUrl)} />
+                : <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: 'var(--sage)', color: '#fff' }}><Icon as={Leaf} size={22} /></span>}
               행복나눔
             </h1>
+            {orgName && <span className="org-name" title="이 시스템을 사용하는 기관">{orgName}</span>}
             <span className={`ai-light ${aiOn ? 'on' : ''} ${aiOn && busyAi ? 'busy' : ''}`} role="img" aria-label={aiPill}
-              title={`${aiPill} — 모든 추론은 이 PC의 Ollama에서만 수행됩니다`}><Icon as={Bot} size={20} /></span>
-            <input type="month" className="month-picker" aria-label="배분 월 선택" title="클릭해서 다른 달을 선택" value={ui.month}
-              onClick={e => { try { e.currentTarget.showPicker?.() } catch { /* 사용자 동작이 아니면 무시 */ } }}
-              onChange={e => e.target.value && ui.set({ month: e.target.value })} />
+              title={`${aiPill} — 모든 추론은 이 PC의 Ollama에서만 수행됩니다`}>AI</span>
           </div>
           <nav className="main-nav" aria-label="주 메뉴">
-            {NAV.map(([k, l, I]) => {
+            {NAV.map(([k, l]) => {
               const active = ui.page === k
               return (
                 <button key={k} aria-current={active ? 'page' : undefined} onClick={() => ui.set({ page: k })} className="btn btn-sm"
                   style={active ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}>
-                  <Icon as={I} size={16} />{l}
+                  {l}
                   {k === 'dashboard' && <Ring percent={pct} onDark={active} />}
                   {k === 'review' && !!review.data?.count && <span className="chip ml-1" style={{ background: 'var(--accent)', color: 'var(--accent-fg)', borderColor: 'transparent' }}>{review.data.count}</span>}
                 </button>
               )
             })}
           </nav>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-3">
+            <input type="month" className="month-picker" aria-label="배분 월 선택" title="클릭해서 다른 달을 선택" value={ui.month}
+              onClick={e => { try { e.currentTarget.showPicker?.() } catch { /* 사용자 동작이 아니면 무시 */ } }}
+              onChange={e => e.target.value && ui.set({ month: e.target.value })} />
             <button className="btn btn-sm" onClick={() => ui.set({ paletteOpen: true })} aria-label="명령창 열기 (Ctrl+K)"><Icon as={Search} size={16} /><span className="hidden sm:inline">무엇을 도와드릴까요?</span> <kbd className="chip">Ctrl+K</kbd></button>
             <button className="btn btn-sm !w-9 !p-0" aria-label="설정" title="설정" aria-current={ui.page === 'settings' ? 'page' : undefined} onClick={() => ui.set({ page: 'settings' })}
               style={ui.page === 'settings' ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}><Icon as={Settings} size={18} /></button>

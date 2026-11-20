@@ -11,7 +11,14 @@ export const TYPE_META: Record<TypeCode, { name: string; short: string }> = {
 }
 export const TYPE_ORDER: TypeCode[] = ['MF', 'HS', 'CS', 'ES', 'MD', 'OS']
 
-export const typeVar = (t: string) => `var(--t-${t})`
+/** 자원 카드 색 선택지(백엔드 codes.RESOURCE_COLORS 와 같은 키). 실제 색값은 index.css 의 --c-* */
+export const RESOURCE_COLORS: { key: string; label: string }[] = [
+  { key: 'sage', label: '초록' }, { key: 'clay', label: '주황' }, { key: 'amber', label: '황토' }, { key: 'sky', label: '하늘' },
+  { key: 'indigo', label: '남색' }, { key: 'plum', label: '자주' }, { key: 'rose', label: '분홍' }, { key: 'slate', label: '회색' },
+]
+export const colorVar = (key?: string) => `var(--c-${key && RESOURCE_COLORS.some(c => c.key === key) ? key : 'default'})`
+
+export const typeVar =(t: string) => `var(--t-${t})`
 export const typeBg = (t: string) => `var(--t-${t}-bg)`
 
 export const PROTECTION_STYLE: Record<string, string> = {

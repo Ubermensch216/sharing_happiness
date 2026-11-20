@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..codes import PROTECTION_CLASSES, TYPES, is_valid_category, normalize_type
+from ..codes import PROTECTION_CLASSES, RESOURCE_COLORS, TYPES, is_valid_category, normalize_type, valid_color
 from ..db.models import Allocation, Donor, Person, Request, Resource
 from ..io.excel_import import district_from_addr
 from ..services import audit
@@ -214,6 +214,7 @@ class ResourceIn(BaseModel):
     type: str
     category: str = ""
     description: str = ""
+    color: str = ""
     unit_price: int = Field(default=0, ge=0)
     qty_total: int = Field(gt=0)
     expires_at: date | None = None
@@ -258,9 +259,11 @@ def resource_create(body: ResourceIn, request: HttpRequest, db: Session = Depend
         raise HTTPException(422, f"유형은 {list(TYPES)} 중 하나")
     if body.category and not is_valid_category(body.category, t):
         raise HTTPException(422, "세부분류가 유형과 맞지 않습니다")
+    if not valid_color(body.color):
+        raise HTTPException(422, f"색상은 {list(RESOURCE_COLORS)} 중 하나")
     donated = body.donated_at or date.today()
     r = Resource(donor_id=_get_or_make_donor(db, body), type=t, category=body.category or f"{t}_ETC",
-                 description=body.description, unit_price=body.unit_price, qty_total=body.qty_total,
+                 description=body.description, color=body.color, unit_price=body.unit_price, qty_total=body.qty_total,
                  expires_at=body.expires_at, donated_at=donated, month=donated.strftime("%Y-%m"))
     db.add(r)
     db.flush()
@@ -290,6 +293,10 @@ def resource_update(rid: int, body: dict, request: HttpRequest, db: Session = De
             raise HTTPException(422, "세부분류가 유형과 맞지 않습니다")
         r.category = body["category"] or f"{r.type}_ETC"
         r.reviewed = True
+    if "color" in body:
+        if not valid_color(body["color"]):
+            raise HTTPException(422, f"색상은 {list(RESOURCE_COLORS)} 중 하나")
+        r.color = body["color"] or ""
     if "expires_at" in body:
         r.expires_at = date.fromisoformat(body["expires_at"]) if body["expires_at"] else None
     if "reviewed" in body:

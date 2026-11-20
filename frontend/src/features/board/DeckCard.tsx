@@ -1,6 +1,7 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import type { Candidate, ResourceCardData } from '../../types'
 import { TypeChip } from '../../components/ui'
+import { colorVar } from '../../design/tokens'
 import { Icon, TypeIcon, Lock, Hourglass } from '../../components/icons'
 
 export function Gauge({ r }: { r: Pick<ResourceCardData, 'qty_total' | 'qty_allocated' | 'qty_drafted'> }) {
@@ -21,8 +22,10 @@ export function Gauge({ r }: { r: Pick<ResourceCardData, 'qty_total' | 'qty_allo
 export function DeckCardView({ r, lift, score, selected }: { r: ResourceCardData; lift?: boolean; score?: Candidate; selected?: boolean }) {
   const done = r.qty_free <= 0
   return (
-    <div className={`card relative p-3 ${lift ? 'lift' : ''}`}
-      style={{ borderLeft: `6px solid var(--t-${r.type})`, outline: selected ? '3px solid var(--focus)' : undefined, background: done ? 'var(--surface-2)' : undefined }}>
+    <div className={`card relative p-3 pl-5 ${lift ? 'lift' : ''}`}
+      style={{ outline: selected ? '3px solid var(--focus)' : undefined, background: done ? 'var(--surface-2)' : undefined }}>
+      {/* 사용자가 고른 색의 세로 막대(카드 모서리를 따라 휘지 않도록 안쪽에 둔다) */}
+      <span aria-hidden className="absolute bottom-2.5 left-2 top-2.5 w-1.5 rounded-full" style={{ background: colorVar(r.color) }} />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1 text-sm font-bold"><TypeIcon type={r.type} size={16} /><span className="truncate">{r.description || r.category_label}</span></div>

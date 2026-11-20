@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { TYPE_META, PROTECTION_STYLE } from '../design/tokens'
-import { Icon, TypeIcon, X } from './icons'
+import { TYPE_META, PROTECTION_STYLE, RESOURCE_COLORS, colorVar } from '../design/tokens'
+import { Icon, TypeIcon, X, Check } from './icons'
 import type { TypeCode } from '../types'
 
 export function TypeChip({ type, label }: { type: TypeCode; label?: string }) {
@@ -9,6 +9,26 @@ export function TypeChip({ type, label }: { type: TypeCode; label?: string }) {
     <span className="chip">
       <TypeIcon type={type} size={14} />{label ?? m.short}
     </span>
+  )
+}
+
+/** 자원 카드 색 선택: 기본 + 8색 견본. 선택된 견본에는 체크 표시(색만으로 구분하지 않음). */
+export function ColorPicker({ value, onChange }: { value: string; onChange: (key: string) => void }) {
+  const opts = [{ key: '', label: '기본' }, ...RESOURCE_COLORS]
+  return (
+    <div role="radiogroup" aria-label="카드 색상" className="flex flex-wrap items-center gap-2">
+      {opts.map(o => {
+        const on = value === o.key
+        return (
+          <button key={o.key || 'default'} type="button" role="radio" aria-checked={on} aria-label={o.label} title={o.label} onClick={() => onChange(o.key)}
+            className="grid h-8 w-8 place-items-center rounded-full transition-transform hover:scale-110"
+            style={{ background: colorVar(o.key), color: '#fff', boxShadow: on ? `0 0 0 2px var(--surface), 0 0 0 4px ${colorVar(o.key)}` : 'inset 0 0 0 1px rgb(0 0 0 / .08)' }}>
+            {on && <Icon as={Check} size={16} />}
+          </button>
+        )
+      })}
+      <span className="text-xs" style={{ color: 'var(--muted)' }}>{opts.find(o => o.key === value)?.label ?? '기본'}</span>
+    </div>
   )
 }
 

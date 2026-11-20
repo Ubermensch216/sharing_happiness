@@ -1,11 +1,71 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api'
 import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
 import { useUi } from '../../store'
-import type { AiStatus, Settings } from '../../types'
+import type { AiStatus, Branding, Settings } from '../../types'
 import { Field } from '../../components/ui'
-import { Icon, TypeIcon, Moon, Sun, CircleCheck, Circle } from '../../components/icons'
+import { Icon, TypeIcon, Moon, Sun, CircleCheck, Circle, Leaf } from '../../components/icons'
+
+const LOGO_PX = 256
+
+/** 어떤 이미지든 한 변 256px 이내 PNG 로 줄여 올린다(용량 제한·헤더 표시 크기에 맞춤, SVG 도 이때 그림으로 바뀌어 안전). */
+async function toLogoPng(file: File): Promise<File> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('이미지를 읽을 수 없습니다')); i.src = url })
+    const w = img.naturalWidth || LOGO_PX, h = img.naturalHeight || LOGO_PX
+    const k = Math.min(1, LOGO_PX / Math.max(w, h))
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k))
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+    const blob = await new Promise<Blob | null>(ok => c.toBlob(ok, 'image/png'))
+    if (!blob) throw new Error('이미지를 변환하지 못했습니다')
+    return new File([blob], 'logo.png', { type: 'image/png' })
+  } finally { URL.revokeObjectURL(url) }
+}
+
+/** 헤더에 표시되는 시스템 아이콘과 기관명. 저장 버튼 없이 아이콘은 고르는 즉시, 기관명은 [저장]으로 반영된다. */
+function BrandingSection() {
+  const ui = useUi(); const qc = useQueryClient()
+  const b = useQuery({ queryKey: ['branding'], queryFn: () => api.get<Branding>('/api/branding'), staleTime: Infinity }).data
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (b) setName(b.org_name) }, [b?.org_name])
+  const apply = (out: Branding) => qc.setQueryData(['branding'], out)
+  const run = async (fn: () => Promise<Branding>, ok: string) => {
+    setBusy(true)
+    try { apply(await fn()); ui.toast('ok', ok); qc.invalidateQueries({ queryKey: ['audit'] }) }
+    catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) }
+  }
+  const dirty = name.trim() !== (b?.org_name ?? '')
+  return (
+    <section className="card space-y-3 p-4">
+      <h2 className="font-bold">기관 표시</h2>
+      <p className="text-xs" style={{ color: 'var(--muted)' }}>화면 맨 위 시스템명 옆에 표시됩니다.</p>
+      {/* 아이콘 · 기관명 · 저장을 한 행에 두고, 라벨 높이를 같게 해 컨트롤(44px) 아랫선을 맞춘다 */}
+      <form className="flex items-end gap-3" onSubmit={e => { e.preventDefault(); if (dirty) run(() => api.put<Branding>('/api/branding', { org_name: name }), name.trim() ? '기관명을 저장했습니다' : '기관명 표시를 껐습니다') }}>
+        <div>
+          <span className="mb-1 block text-sm font-semibold">아이콘</span>
+          <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} aria-label={b?.logo_url ? '시스템 아이콘 바꾸기' : '시스템 아이콘 등록'} title={b?.logo_url ? '클릭해서 아이콘 바꾸기' : '클릭해서 아이콘 등록'}
+            className="grid h-11 w-11 cursor-pointer place-items-center overflow-hidden rounded-xl border transition-opacity hover:opacity-80 disabled:opacity-50"
+            style={b?.logo_url ? { borderColor: 'var(--line)', background: 'var(--surface-2)' } : { borderColor: 'transparent', background: 'var(--sage)', color: '#fff' }}>
+            {b?.logo_url ? <img src={b.logo_url} alt="" className="h-full w-full object-contain" /> : <Icon as={Leaf} size={24} />}
+          </button>
+          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" className="hidden"
+            onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) run(async () => api.upload<Branding>('/api/branding/logo', await toLogoPng(f)), '시스템 아이콘을 등록했습니다') }} />
+        </div>
+        <div className="flex-1"><Field label="기관명">
+          <input className="input" maxLength={30} value={name} placeholder="예: 연산6동" onChange={e => setName(e.target.value)} /></Field></div>
+        <button className="btn btn-primary" disabled={busy || !dirty}>저장</button>
+      </form>
+      <p className="flex flex-wrap items-center gap-x-3 text-xs" style={{ color: 'var(--muted)' }}>
+        <span>아이콘을 클릭하면 등록·변경합니다. 기관명을 비우면 표시하지 않습니다 (30자 이내).</span>
+        {b?.logo_url && <button type="button" className="underline" disabled={busy} onClick={() => run(() => api.del<Branding>('/api/branding/logo'), '기본 아이콘으로 되돌렸습니다')}>기본 아이콘으로 되돌리기</button>}
+      </p>
+    </section>
+  )
+}
 
 /** 상태 표시: 연결됨은 세이지 체크, 꺼짐은 회색 빈 원 */
 const Status = ({ ok, on, off }: { ok: boolean; on: string; off: string }) =>
@@ -69,6 +129,7 @@ export default function SettingsPage() {
       </section>
 
       <div className="space-y-4">
+        <BrandingSection />
         <section className="card space-y-2 p-4">
           <h2 className="font-bold">화면</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm">

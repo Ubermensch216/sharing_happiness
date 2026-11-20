@@ -75,6 +75,7 @@ class Resource(Base):
     type: Mapped[str] = mapped_column(String(2), index=True)
     category: Mapped[str] = mapped_column(String(20), default="")
     description: Mapped[str] = mapped_column(String(200), default="")
+    color: Mapped[str] = mapped_column(String(12), default="", server_default="")  # 사용자가 고른 표시 색(codes.RESOURCE_COLORS 의 키, 빈 값=기본)
     unit_price: Mapped[int] = mapped_column(Integer, default=0)
     qty_total: Mapped[int] = mapped_column(Integer, default=0)
     qty_allocated: Mapped[int] = mapped_column(Integer, default=0)  # 확정 배부 합계 캐시(트랜잭션 내 갱신)

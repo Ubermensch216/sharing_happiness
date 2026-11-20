@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs, won } from '../../api'
 import { useUi, type RegistryTab } from '../../store'
 import type { AllocationData, CodeTable, Page, PersonCardData, ResourceCardData } from '../../types'
-import { Empty, Field, Modal, Pager, ProtChip, TypeChip } from '../../components/ui'
+import { ColorPicker, Empty, Field, Modal, Pager, ProtChip, TypeChip } from '../../components/ui'
+import { colorVar } from '../../design/tokens'
 import { Icon, TypeIcon, ClipboardPen, Package, Users, Truck, Download, Printer, Plus, Columns3, TriangleAlert, type LucideIcon } from '../../components/icons'
 import { ExcelImport, RequestForm, ResourceForm, type PersonRef } from './IntakeForms'
 
@@ -49,9 +50,15 @@ function PersonEditor({ p, onClose, onSaved }: { p: Partial<PersonRow>; onClose:
 
 function ResourceEditor({ r, codes, onClose, onSaved }: { r: ResourceCardData; codes?: CodeTable; onClose: () => void; onSaved: () => void }) {
   const ui = useUi()
-  const [f, setF] = useState({ description: r.description, qty_total: r.qty_total, unit_price: r.unit_price, category: r.category, expires_at: r.expires_at ?? '' })
+  const [f, setF] = useState({ description: r.description, qty_total: r.qty_total, unit_price: r.unit_price, category: r.category, expires_at: r.expires_at ?? '', color: r.color ?? '' })
   const save = async () => {
-    try { await api.patch(`/api/resources/${r.id}`, f); ui.toast('ok', '저장했습니다'); onSaved(); onClose() } catch (e: any) { ui.toast('error', e.message) }
+    try {
+      const out = await api.patch<ResourceCardData>(`/api/resources/${r.id}`, f)
+      onSaved()
+      // 서버가 예전 버전이면 새 항목(색상)을 말없이 무시한다 → 저장된 척하지 않고 알려 준다
+      if ((out.color ?? '') !== f.color) { ui.toast('error', '색상이 저장되지 않았습니다. 서버가 예전 버전이니 start.bat 을 닫았다가 다시 실행해 주세요.'); return }
+      ui.toast('ok', '저장했습니다'); onClose()
+    } catch (e: any) { ui.toast('error', e.message) }
   }
   return (
     <Modal title="자원 수정" onClose={onClose}>
@@ -63,6 +70,7 @@ function ResourceEditor({ r, codes, onClose, onSaved }: { r: ResourceCardData; c
           <Field label="세부분류"><select className="input" value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>{(codes?.categories[r.type] ?? []).map(c => <option key={c.code} value={c.code}>{c.label}</option>)}</select></Field>
           <Field label="유통기한"><input className="input" type="date" value={f.expires_at} onChange={e => setF({ ...f, expires_at: e.target.value })} /></Field>
         </div>
+        <div><span className="mb-1 block text-sm font-semibold">카드 색상</span><ColorPicker value={f.color} onChange={color => setF({ ...f, color })} /></div>
         <div className="flex justify-end gap-2"><button className="btn" onClick={onClose}>취소</button><button className="btn btn-primary" onClick={save}>저장</button></div>
       </div>
     </Modal>
@@ -188,7 +196,7 @@ export default function RegistryPage() {
           {tab === 'resources' && items.length > 0 && (
             <Table head={['자원', '유형', '분류', '기탁자', '수량(배부/전체)', '유통기한', '']}>
               {(items as ResourceCardData[]).map(r => (
-                <tr key={r.id}><td>{r.description}{r.review_reason && !r.reviewed && <span className="chip ml-1" style={{ color: 'var(--warn)' }} title={r.review_reason}>검토</span>}</td><td><TypeChip type={r.type} /></td><td>{r.category_label}</td><td>{r.donor?.name}</td>
+                <tr key={r.id}><td><span aria-hidden className="mr-2 inline-block h-3 w-1.5 rounded-full align-middle" style={{ background: colorVar(r.color) }} />{r.description}{r.review_reason && !r.reviewed && <span className="chip ml-1" style={{ color: 'var(--warn)' }} title={r.review_reason}>검토</span>}</td><td><TypeChip type={r.type} /></td><td>{r.category_label}</td><td>{r.donor?.name}</td>
                   <td>{r.qty_allocated} / {r.qty_total}</td><td>{r.expires_at ?? '-'}</td>
                   <td className="whitespace-nowrap"><button className="btn btn-sm" onClick={() => setEditRes(r)}>수정</button>{' '}
                     <button className="btn btn-sm" onClick={() => confirm('이 자원을 삭제할까요?') && act(() => api.del(`/api/resources/${r.id}`), '삭제했습니다')}>삭제</button></td></tr>

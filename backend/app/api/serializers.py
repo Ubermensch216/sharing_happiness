@@ -60,7 +60,7 @@ def resource_out(r: Resource, mask: bool, ctx: MatchContext | None = None) -> di
     return {
         "id": r.id, "type": r.type, "type_icon": TYPE_ICONS.get(r.type, ""), "category": r.category,
         "category_label": CATEGORY_LABELS.get(r.category, r.category), "description": r.description,
-        "donor": donor_out(r.donor, mask), "unit_price": r.unit_price, "qty_total": r.qty_total,
+        "color": r.color or "", "donor": donor_out(r.donor, mask), "unit_price": r.unit_price, "qty_total": r.qty_total,
         "qty_allocated": r.qty_allocated, "qty_drafted": drafted, "qty_remaining": r.qty_remaining,
         "qty_free": max(0, r.qty_remaining - drafted), "expires_at": d(r.expires_at), "expiry_days": days,
         "expiring_soon": bool(ctx and el.is_expiring_soon(ctx, r)), "expired": days is not None and days < 0,

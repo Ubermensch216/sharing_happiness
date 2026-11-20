@@ -318,6 +318,10 @@ export default function BoardPage() {
         <section aria-label="자원 덱" className="flex min-w-0 flex-col gap-3 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto lg:pr-1">
           <h2 className="text-sm font-bold">자원 덱 <span className="chip">{board.resources.length}</span>
             {board.progress.completed_resources > 0 && <span className="ml-1 text-xs font-normal" style={{ color: 'var(--muted)' }}>(소진 {board.progress.completed_resources})</span>}</h2>
+          {/* AI 자동 배치: 자원 덱 상단에 고정(덱이 스크롤돼도 항상 보임) */}
+          <div className="deck-pinned">
+            <AutopilotPanel month={ui.month} selectedResource={ui.selectedResource} onDone={async () => { await refresh(); await reloadCands() }} />
+          </div>
           {foc && <p className="rounded-lg p-2 text-xs" style={{ background: 'var(--sage-soft)' }}><Icon as={User} size={13} /> <b>{foc.name}</b>에게 맞는 순서로 정렬됨 <button className="underline" onClick={() => ui.set({ focusRequest: null })}>해제</button></p>}
           <div className="flex gap-3 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible" role="list">
             {resources.length === 0 && <Empty>배분할 자원이 없습니다.<br />[등록/관리]에서 자원을 추가하세요.</Empty>}
@@ -328,7 +332,6 @@ export default function BoardPage() {
               </div>
             ))}
           </div>
-          <AutopilotPanel month={ui.month} selectedResource={ui.selectedResource} onDone={async () => { await refresh(); await reloadCands() }} />
         </section>
 
         {/* 사람 보드 */}

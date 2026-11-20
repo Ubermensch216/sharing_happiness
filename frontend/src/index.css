@@ -11,6 +11,9 @@
   --warn: #a8402a; --danger: #a8402a; --focus: #1d5fa8;
   --t-MF: #5b5448; --t-MF-bg: var(--surface-2); --t-HS: #5b5448; --t-HS-bg: var(--surface-2); --t-CS: #5b5448; --t-CS-bg: var(--surface-2);
   --t-ES: #5b5448; --t-ES-bg: var(--surface-2); --t-MD: #5b5448; --t-MD-bg: var(--surface-2); --t-OS: #5b5448; --t-OS-bg: var(--surface-2);
+  /* 자원 카드 표시 색(사용자 선택용 8색 + 기본). 채도를 낮춘 같은 톤으로 맞춰 어떤 조합에서도 어색하지 않게 한다. */
+  --c-default: #cbbfa6; --c-sage: #4f7d59; --c-clay: #c0553a; --c-amber: #c28a2b; --c-sky: #4a86ad;
+  --c-indigo: #5b67a8; --c-plum: #8a5a85; --c-rose: #c4687a; --c-slate: #6f7a83;
   /* 보호구분은 테라코타 한 색의 농도로: 기초수급(진함) > 차상위(옅음) > 일반(중성) */
   --prot-1: #f3cbbf; --prot-1-fg: #7d2a17; --prot-2: #fbe9e3; --prot-2-fg: #8f3a26; --prot-3: #efe9db; --prot-3-fg: #5b5448;
   --shadow: 0 1px 2px rgb(60 40 10 / .08), 0 4px 14px rgb(60 40 10 / .06);
@@ -22,6 +25,8 @@
   --warn: #ef7a62; --danger: #ef7a62; --focus: #8fb9ee;
   --t-MF: #cfc6b3; --t-MF-bg: var(--surface-2); --t-HS: #cfc6b3; --t-HS-bg: var(--surface-2); --t-CS: #cfc6b3; --t-CS-bg: var(--surface-2);
   --t-ES: #cfc6b3; --t-ES-bg: var(--surface-2); --t-MD: #cfc6b3; --t-MD-bg: var(--surface-2); --t-OS: #cfc6b3; --t-OS-bg: var(--surface-2);
+  --c-default: #5a5348; --c-sage: #8fc09a; --c-clay: #ef7a62; --c-amber: #e0b25a; --c-sky: #7fb4d8;
+  --c-indigo: #9aa6e0; --c-plum: #c49ac0; --c-rose: #e591a1; --c-slate: #a3acb4;
   --prot-1: #5a2f25; --prot-1-fg: #ffc2b3; --prot-2: #3f2822; --prot-2-fg: #f0a995; --prot-3: #2f2b26; --prot-3-fg: #cfc6b3;
   --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 4px 14px rgb(0 0 0 / .3);
   --shadow-lift: 0 12px 28px rgb(0 0 0 / .6);
@@ -50,22 +55,23 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn-sm { min-height: 36px; padding: 0 .7rem; font-size: .875rem; }
 .input { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 .75rem; background: var(--surface); width: 100%; }
 textarea.input { padding: .6rem .75rem; }
+/* 주 메뉴: 모든 항목이 같은 폭. 좁은 화면에서는 2열로 접는다. */
+.main-nav { display: grid; grid-template-columns: repeat(4, 9.5rem); gap: .25rem; }
+/* 메뉴 이름 글자는 기존(.875rem)보다 30% 크게 */
+.main-nav .btn { width: 100%; min-height: 40px; padding: 0 .5rem; white-space: nowrap; font-size: 1.1375rem; }
+@media (max-width: 720px) { .main-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; } }
+/* 헤더 AI 표시등: 꺼짐=회색, 준비됨=초록 불이 들어온 상태, 분석 중=천천히 깜빡임 */
+.ai-light { font-size: 1.125rem; font-weight: 800; letter-spacing: .04em; line-height: 1; color: var(--muted); cursor: default; user-select: none; transition: color .2s, text-shadow .2s; }
+.ai-light.on { color: var(--sage); text-shadow: 0 0 5px color-mix(in srgb, var(--sage) 80%, transparent), 0 0 12px color-mix(in srgb, var(--sage) 55%, transparent); }
+@media (prefers-reduced-motion: no-preference) { .ai-light.busy { animation: ai-pulse 1.4s ease-in-out infinite; } }
+@keyframes ai-pulse { 50% { text-shadow: 0 0 2px color-mix(in srgb, var(--sage) 30%, transparent); opacity: .65; } }
+/* 헤더 기관명(설정에서 등록). 시스템명보다 한 단계 낮은 위계의 보조 텍스트 */
+.org-name { font-size: 1.125rem; font-weight: 700; color: var(--sage); white-space: nowrap; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
 /* 목록 툴바: 검색 · 상태 선택 · 버튼을 한 행에 둔다. .input 의 width:100% 가 유틸리티 클래스보다 우선하므로 여기서 덮어쓴다.
    검색칸이 남는 폭을 쓰고, 버튼 묶음은 오른쪽 끝에 붙는다. 아주 좁은 화면에서만 줄바꿈한다. */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .toolbar .input { min-height: 36px; width: auto; }
 .toolbar .toolbar-search { flex: 1 1 14rem; max-width: 24rem; min-width: 0; }
-/* 주 메뉴: 모든 항목이 같은 폭. 좁은 화면에서는 2열로 접는다. */
-.main-nav { display: grid; grid-template-columns: repeat(4, 9.5rem); gap: .25rem; }
-.main-nav .btn { width: 100%; padding: 0 .5rem; white-space: nowrap; }
-@media (max-width: 720px) { .main-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; } }
-/* 헤더 AI 표시등: 꺼짐=회색, 준비됨=초록 불이 들어온 상태, 분석 중=천천히 깜빡임 */
-.ai-light { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); transition: color .2s, background .2s, box-shadow .2s; }
-.ai-light.on { color: var(--sage); background: var(--sage-soft); border-color: var(--sage);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sage) 22%, transparent), 0 0 12px 2px color-mix(in srgb, var(--sage) 55%, transparent); }
-.ai-light.on svg { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--sage) 80%, transparent)); }
-@media (prefers-reduced-motion: no-preference) { .ai-light.busy { animation: ai-pulse 1.4s ease-in-out infinite; } }
-@keyframes ai-pulse { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sage) 10%, transparent), 0 0 4px 0 color-mix(in srgb, var(--sage) 25%, transparent); } }
 .toolbar select.input { flex: none; width: 9rem; }
 .toolbar-actions { display: flex; flex: none; align-items: center; gap: .5rem; margin-left: auto; }
 /* 헤더 월 선택: 제목(1.6875rem)의 80% 크기, 세이지 색 글씨만. 테두리·배경·달력 아이콘 없음(클릭 시 달력이 열리고, 호버 시 밑줄로 표시) */
@@ -109,3 +115,15 @@ textarea.input { padding: .6rem .75rem; }
 table.tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
 table.tbl th { text-align: left; font-weight: 700; padding: .55rem .6rem; background: var(--surface-2); position: sticky; top: 0; border-bottom: 1px solid var(--line); }
 table.tbl td { padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+
+/* 자원 덱 상단 고정 패널: 아래로 스크롤되는 카드가 패널 밑에 깔려 있음을 그림자·페이드로 보여 준다 */
+@media (min-width: 1024px) {
+  .deck-pinned { position: sticky; top: 0; z-index: 10; padding-bottom: 14px; margin-bottom: -14px; pointer-events: none;
+    background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(100% - 14px), transparent 100%); }
+  .deck-pinned > .card { pointer-events: auto;
+    box-shadow: 0 2px 4px rgb(60 40 10 / .12), 0 10px 22px rgb(60 40 10 / .22); }
+}
+@media (min-width: 1024px) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .deck-pinned > .card { box-shadow: 0 2px 4px rgb(0 0 0 / .5), 0 10px 22px rgb(0 0 0 / .55); }
+}
+:root[data-theme="dark"] .deck-pinned > .card { box-shadow: 0 2px 4px rgb(0 0 0 / .5), 0 10px 22px rgb(0 0 0 / .55); }

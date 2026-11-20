@@ -4,7 +4,7 @@ import { api, qs } from '../../api'
 import { TYPE_META, TYPE_ORDER } from '../../design/tokens'
 import { useUi } from '../../store'
 import type { CodeTable, Page, TypeCode } from '../../types'
-import { Field, Modal, ProtChip, TypeChip } from '../../components/ui'
+import { ColorPicker, Field, Modal, ProtChip, TypeChip } from '../../components/ui'
 import { Icon, Sparkles, Camera, Check, TriangleAlert, Bot } from '../../components/icons'
 
 interface Preview { source: string; type: TypeCode; category: string; needs: { type: TypeCode; category: string; item: string }[]
@@ -108,7 +108,7 @@ export function ResourceForm({ onSaved }: { onSaved?: () => void }) {
   const ui = useUi(); const qc = useQueryClient()
   const codes = useQuery({ queryKey: ['codes'], queryFn: () => api.get<CodeTable>('/api/codes'), staleTime: Infinity }).data
   const [text, setText] = useState(''); const [pv, setPv] = useState<ResPreview | null>(null); const [busy, setBusy] = useState(false)
-  const [f, setF] = useState({ donor: '', phone: '', addr: '', description: '', type: 'MF' as TypeCode, category: '', qty: 1, price: 0, expires: '' })
+  const [f, setF] = useState({ donor: '', phone: '', addr: '', description: '', type: 'MF' as TypeCode, category: '', qty: 1, price: 0, expires: '', color: '' })
   const fileRef = useRef<HTMLInputElement>(null)
   const fill = (p: ResPreview) => { setPv(p); setF(s => ({ ...s, description: p.description || s.description, type: (p.type || s.type) as TypeCode, category: p.category || '', qty: p.quantity ?? s.qty, expires: p.expires_at || s.expires })) }
   const analyze = async () => {
@@ -123,9 +123,11 @@ export function ResourceForm({ onSaved }: { onSaved?: () => void }) {
     if (!f.description.trim()) return ui.toast('error', '자원 내용을 입력하세요')
     setBusy(true)
     try {
-      await api.post('/api/resources', { donor: f.donor.trim() ? { name: f.donor.trim(), phone: f.phone, addr: f.addr } : undefined, type: f.type, category: f.category || undefined,
-        description: f.description.trim(), unit_price: f.price, qty_total: f.qty, expires_at: f.expires || undefined })
-      ui.toast('ok', '자원을 등록했습니다'); setText(''); setPv(null); setF(s => ({ ...s, description: '', category: '', qty: 1, price: 0, expires: '' }))
+      const made = await api.post<{ color?: string }>('/api/resources', { donor: f.donor.trim() ? { name: f.donor.trim(), phone: f.phone, addr: f.addr } : undefined, type: f.type, category: f.category || undefined,
+        description: f.description.trim(), color: f.color, unit_price: f.price, qty_total: f.qty, expires_at: f.expires || undefined })
+      if ((made.color ?? '') !== f.color) ui.toast('error', '자원은 등록됐지만 색상이 저장되지 않았습니다. 서버가 예전 버전이니 start.bat 을 닫았다가 다시 실행해 주세요.')
+      else ui.toast('ok', '자원을 등록했습니다')
+      setText(''); setPv(null); setF(s => ({ ...s, description: '', category: '', qty: 1, price: 0, expires: '' }))
       qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['manage'] })
       onSaved?.()
     } catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) }
@@ -157,6 +159,7 @@ export function ResourceForm({ onSaved }: { onSaved?: () => void }) {
           <Field label="단가(원)"><input className="input" type="number" min={0} value={f.price} onChange={e => setF({ ...f, price: Math.max(0, Number(e.target.value)) })} /></Field>
         </div>
         <Field label="유통기한(선택)"><input className="input" type="date" value={f.expires} onChange={e => setF({ ...f, expires: e.target.value })} /></Field>
+        <div><span className="mb-1 block text-sm font-semibold">카드 색상</span><ColorPicker value={f.color} onChange={color => setF({ ...f, color })} /></div>
         <button className="btn btn-primary w-full" onClick={save} disabled={busy}>자원 등록</button>
       </section>
     </div>

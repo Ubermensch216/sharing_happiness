@@ -155,6 +155,18 @@ def test_move_draft_endpoint(loaded):
     assert loaded.delete(f"/api/allocations/drafts/{d['id']}").status_code == 422   # 옛 초안은 사라짐
 
 
+def test_resource_color_set_on_create_and_update(client):
+    base = {"type": "MF", "category": "MF_RICE", "description": "백미", "qty_total": 3}
+    assert client.post("/api/resources", json=base).json()["color"] == ""                     # 기본: 색 없음
+    made = client.post("/api/resources", json={**base, "color": "sky"})
+    assert made.status_code == 201 and made.json()["color"] == "sky"
+    rid = made.json()["id"]
+    assert client.patch(f"/api/resources/{rid}", json={"color": "rose"}).json()["color"] == "rose"
+    assert client.patch(f"/api/resources/{rid}", json={"color": ""}).json()["color"] == ""   # 기본으로 되돌리기
+    assert client.post("/api/resources", json={**base, "color": "#ff0000"}).status_code == 422
+    assert client.patch(f"/api/resources/{rid}", json={"color": "neon"}).status_code == 422
+
+
 def test_crud_persons_requests_resources(client):
     p = client.post("/api/persons", json={"name": "신규대상", "protection_class": "기초수급", "district": "가동"}).json()
     assert p["name"] == "신규대상" and client.post("/api/persons", json={"name": "x", "protection_class": "이상"}).status_code == 422

@@ -10,6 +10,14 @@ TYPES: dict[str, str] = {
     "OS": "기타서비스지원",
 }
 
+# 자원 카드 표시 색(사용자 선택). 실제 색값은 화면(CSS)이 정하고 여기서는 허용 키만 검증한다. 빈 값은 기본색.
+RESOURCE_COLORS = ("sage", "clay", "amber", "sky", "indigo", "plum", "rose", "slate")
+
+
+def valid_color(v: str | None) -> bool:
+    return not v or v in RESOURCE_COLORS
+
+
 # 유형별 아이콘 식별자(lucide 아이콘 이름). 화면은 이 값 대신 유형 코드로 아이콘을 고르며, 이모지는 쓰지 않는다.
 TYPE_ICONS = {"MF": "utensils", "HS": "house", "CS": "wallet", "ES": "shopping-basket", "MD": "stethoscope", "OS": "shapes"}
 
