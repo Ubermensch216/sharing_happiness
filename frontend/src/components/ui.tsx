@@ -252,7 +252,7 @@ export function BirthDateInput({ value, onChange, disabled }: { value: string; o
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
-        <input className="input !min-h-10 flex-1 font-mono" inputMode="numeric" disabled={disabled}
+        <input className="input num !min-h-10 flex-1" inputMode="numeric" disabled={disabled}
           placeholder="예: 19520315 또는 520315" aria-label="생년월일 빠른 입력"
           value={text}
           onChange={e => {

@@ -103,7 +103,7 @@ export function PersonPanel({
                                 <span className="font-bold">{p.name}</span>
                                 {p.gender && <span className="text-xs font-semibold" style={{ color: 'var(--muted)' }}>{p.gender}</span>}
                                 {age !== null && <span className="text-xs" style={{ color: 'var(--muted)' }}>만 {age}세</span>}
-                                {p.history_only && <span className="chip !text-[10px]">이력</span>}
+                                {p.history_only && <span className="chip !text-xs">이력</span>}
                               </div>
                               <div className="mt-0.5 truncate text-xs" style={{ color: 'var(--muted)' }}>
                                 {p.district || '동 미등록'}{p.birth_date ? ` · ${p.birth_date}` : ''}{p.phone ? ` · ${p.phone}` : ''}

@@ -110,18 +110,18 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
 
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-lg px-2 py-1.5" style={{ background: 'var(--surface)' }}>
-                <div className="text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>{summary.month} 배부</div>
+                <div className="text-xs font-semibold" style={{ color: 'var(--muted)' }}>{summary.month} 배부</div>
                 <div className="text-sm font-extrabold" style={{ color: summary.month_count >= summary.max_monthly_allocations ? 'var(--danger)' : 'var(--text)' }}>
                   {summary.month_count} / {summary.max_monthly_allocations}건
                 </div>
               </div>
               <div className="rounded-lg px-2 py-1.5" style={{ background: 'var(--surface)' }}>
-                <div className="text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>최근 1년 수혜</div>
+                <div className="text-xs font-semibold" style={{ color: 'var(--muted)' }}>최근 1년 수혜</div>
                 <div className="text-sm font-extrabold">{summary.stats_12m.count}건</div>
-                {summary.stats_12m.amount > 0 && <div className="text-[10px]" style={{ color: 'var(--muted)' }}>{won(summary.stats_12m.amount)}</div>}
+                {summary.stats_12m.amount > 0 && <div className="text-xs" style={{ color: 'var(--muted)' }}>{won(summary.stats_12m.amount)}</div>}
               </div>
               <div className="rounded-lg px-2 py-1.5" style={{ background: 'var(--surface)' }}>
-                <div className="text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>진행 중 요청</div>
+                <div className="text-xs font-semibold" style={{ color: 'var(--muted)' }}>진행 중 요청</div>
                 <div className="text-sm font-extrabold" style={{ color: summary.open_requests.length > 0 ? 'var(--sage)' : 'var(--text)' }}>
                   {summary.open_requests.length}건
                 </div>
@@ -198,12 +198,12 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
             {summary.recent_allocations.slice(0, 6).map(a => (
               <li key={a.id} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1" style={{ background: 'var(--surface)' }}>
                 <span className="min-w-0 truncate">
-                  <span className="mr-1.5 font-mono text-[11px]" style={{ color: 'var(--muted)' }}>{a.allocate_date ?? a.month}</span>
+                  <span className="code-id mr-1.5">{a.allocate_date ?? a.month}</span>
                   <b>{a.description}</b> ×{a.qty}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
                   {a.amount > 0 && <span style={{ color: 'var(--muted)' }}>{won(a.amount)}</span>}
-                  <span className="chip !text-[11px]">{ALLOCATION_STATUS_LABEL[a.status] ?? a.status}</span>
+                  <span className="chip !text-xs">{ALLOCATION_STATUS_LABEL[a.status] ?? a.status}</span>
                 </span>
               </li>
             ))}

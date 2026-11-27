@@ -35,10 +35,10 @@ export function MatchResourceCard({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>{resourceCode(r.id)}</span>
-              {topRank && <span className="chip !py-0 !text-[10px]" style={{ background: 'var(--sage)', color: '#fff', borderColor: 'transparent' }}>최적 추천</span>}
-              {!browseMode && it.category_match && <span className="chip !py-0 !text-[10px]" style={{ background: 'var(--sage-soft)', color: 'var(--sage)', borderColor: 'transparent' }}>세부분류 일치</span>}
-              {browseMode && r.expiring_soon && !r.expired && r.qty_free > 0 && <span className="chip !py-0 !text-[10px]" style={{ background: 'var(--accent-soft)', color: 'var(--warn)', borderColor: 'transparent' }}>유통기한 임박</span>}
+              <span className="code-id">{resourceCode(r.id)}</span>
+              {topRank && <span className="chip !py-0 !text-xs" style={{ background: 'var(--sage)', color: '#fff', borderColor: 'transparent' }}>최적 추천</span>}
+              {!browseMode && it.category_match && <span className="chip !py-0 !text-xs" style={{ background: 'var(--sage-soft)', color: 'var(--sage)', borderColor: 'transparent' }}>세부분류 일치</span>}
+              {browseMode && r.expiring_soon && !r.expired && r.qty_free > 0 && <span className="chip !py-0 !text-xs" style={{ background: 'var(--accent-soft)', color: 'var(--warn)', borderColor: 'transparent' }}>유통기한 임박</span>}
             </div>
             <h3 className="mt-0.5 flex items-center gap-1 text-sm font-extrabold leading-snug">
               <TypeIcon type={r.type} size={15} />
@@ -94,7 +94,7 @@ export function MatchResourceCard({
               {r.unit_price > 0 && <span className="ml-1.5 font-normal" style={{ color: 'var(--muted)' }}>· 개당 {won(r.unit_price)}</span>}
             </span>
             {r.expiry_days !== null && (
-              <span className="chip !py-0 !text-[11px]" style={{ color: r.expired ? 'var(--danger)' : r.expiring_soon ? 'var(--warn)' : undefined }}>
+              <span className="chip !py-0 !text-xs" style={{ color: r.expired ? 'var(--danger)' : r.expiring_soon ? 'var(--warn)' : undefined }}>
                 <Icon as={Hourglass} size={11} />{r.expired ? '만료' : `D-${r.expiry_days}`}
               </span>
             )}

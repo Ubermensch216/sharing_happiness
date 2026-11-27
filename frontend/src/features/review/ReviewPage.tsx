@@ -60,7 +60,7 @@ export default function ReviewPage() {
                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-6">
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="chip font-mono">{it.kind === 'resource' ? resourceCode(it.id) : `요청 #${it.id}`}</span>
+                      <span className="chip">{it.kind === 'resource' ? resourceCode(it.id) : `요청 #${it.id}`}</span>
                       <TypeChip type={it.detail.type} />
                       <b className="text-base">{it.kind === 'request' ? it.detail.name : it.detail.description}</b>
                     </div>

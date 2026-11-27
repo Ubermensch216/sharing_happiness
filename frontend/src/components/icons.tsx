@@ -14,6 +14,7 @@ export {
   Trash2, Camera, Bot, PartyPopper, User, UserPlus, UserCheck, ArrowLeft, ArrowRight, RotateCcw, Phone, History, Zap,
   Columns3, CalendarClock, Minus, Plus, Download, Printer, Circle, Clock,
   Pencil, SlidersHorizontal, Database, Server, ChevronUp, ChevronDown, ArrowUpDown,
+  ChevronRight, Inbox, Receipt, ChartColumn, ThumbsUp, PackageCheck,
 } from 'lucide-react'
 export type { LucideIcon }
 

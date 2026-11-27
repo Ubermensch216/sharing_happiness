@@ -133,7 +133,7 @@ export function ResourcesTable({ items, onEdit, ...c }: CommonProps & { items: R
         <tr key={r.id}>
           <td className="whitespace-nowrap">
             <span aria-hidden className="mr-2 inline-block h-3 w-1.5 rounded-full align-middle" style={{ background: colorVar(r.color) }} />
-            <span className="font-mono text-xs font-semibold" style={{ color: 'var(--muted)' }}>{resourceCode(r.id)}</span>
+            <span className="code-id">{resourceCode(r.id)}</span>
           </td>
           <td className="font-semibold">{r.description}{r.review_reason && !r.reviewed && <span className="chip ml-1" style={{ color: 'var(--warn)' }} title={r.review_reason}>검토</span>}</td>
           <td>{r.donor?.name ?? '-'}</td>

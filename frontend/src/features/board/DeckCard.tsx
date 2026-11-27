@@ -13,7 +13,7 @@ export function DeckCardView({ r, lift, score, selected }: { r: ResourceCardData
       <span aria-hidden className="absolute bottom-2.5 left-2 top-2.5 w-1.5 rounded-full" style={{ background: colorVar(r.color) }} />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="font-mono text-[11px] font-semibold leading-tight" style={{ color: 'var(--muted)' }}>{resourceCode(r.id)}</div>
+          <div className="code-id">{resourceCode(r.id)}</div>
           <div className="mt-0.5 flex items-center gap-1 text-sm font-bold"><TypeIcon type={r.type} size={16} /><span className="truncate">{r.description || r.category_label}</span></div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs" style={{ color: 'var(--muted)' }}>
             <TypeChip type={r.type} label={r.category_label} />

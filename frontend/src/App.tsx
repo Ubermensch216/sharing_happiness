@@ -118,7 +118,12 @@ export default function App() {
       </header>
       <main className="mx-auto max-w-[1800px] px-4 py-4">
         <ErrorBoundary resetKey={ui.page}>
-          <Suspense fallback={<p role="status" className="p-8 text-center">불러오는 중…</p>}>
+          <Suspense fallback={
+            <div role="status" aria-busy="true" aria-label="화면을 불러오는 중" className="space-y-3">
+              <div className="skeleton h-10 w-1/3" />
+              <div className="grid gap-3 md:grid-cols-3">{[0, 1, 2].map(i => <div key={i} className="skeleton h-40" />)}</div>
+            </div>
+          }>
             {ui.page === 'intake' && <IntakePage />}
             {ui.page === 'board' && <BoardPage />}
             {ui.page === 'registry' && <RegistryPage />}

@@ -25,8 +25,10 @@
 
 :root {
   --bg: #fbf7ef; --surface: #fffdf8; --surface-2: #f4eee1; --line: #e3d9c4; --text: #2c2a26; --muted: #6a6357;
+  /* 입력칸·선택칸 테두리: 바탕 대비 3:1 이상(WCAG 1.4.11 비텍스트 대비). 카드 테두리는 장식이라 --line 유지 */
+  --line-strong: #9c8c6f;
   /* 팔레트 3색 체계: 따뜻한 중성색(바탕·글자) + 세이지 그린(브랜드·적합·긍정) + 테라코타(주요 행동·주의·경고) + 접근성용 포커스 블루 */
-  --accent: #c8472f; --accent-fg: #ffffff; --accent-soft: #fbe3dc; --sage: #4f7d59; --sage-soft: #dfeee2;
+  --accent: #c8472f; --accent-fg: #ffffff; --accent-soft: #fbe3dc; --sage: #43704c; --sage-soft: #dfeee2;  /* 세이지: 바탕·옅은 세이지 위 글자 4.5:1 이상 */
   --warn: #a8402a; --danger: #a8402a; --focus: #1d5fa8;
   --t-fg: #5b5448; --t-bg: var(--surface-2);
   /* 자원 카드 표시 색(사용자 선택용 8색 + 기본). 채도를 낮춘 같은 톤으로 맞춰 어떤 조합에서도 어색하지 않게 한다. */
@@ -39,6 +41,7 @@
 }
 [data-theme="dark"] {
   --bg: #1b1916; --surface: #25221e; --surface-2: #2f2b26; --line: #433d34; --text: #f0ebe1; --muted: #b3a995;
+  --line-strong: #756b5b;
   --accent: #ef7a62; --accent-fg: #1b1916; --accent-soft: #4a2a22; --sage: #8fc09a; --sage-soft: #26382b;
   --warn: #ef7a62; --danger: #ef7a62; --focus: #8fb9ee;
   --t-fg: #cfc6b3; --t-bg: var(--surface-2);
@@ -56,16 +59,21 @@ html[data-scale="2"] { font-size: 18.5px; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased; word-break: keep-all;
+  -webkit-font-smoothing: antialiased; word-break: keep-all; line-height: 1.5;
 }
+/* 숫자 열·수량·금액은 자릿수 폭을 고정해 값이 바뀌어도 흔들리지 않게 한다 */
+.num, .chip, table.tbl td, .gauge-label { font-variant-numeric: tabular-nums; }
+/* 자원 번호(자원-00001): 한글이 고정폭 글꼴로 빠지며 자간이 벌어지던 문제 → 본문 글꼴 + 고정폭 숫자 */
+.code-id { font-size: .75rem; font-weight: 600; line-height: 1.25; letter-spacing: .01em; font-variant-numeric: tabular-nums slashed-zero; color: var(--muted); }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 ::selection { background: var(--accent-soft); }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 44px; padding: 0 1rem;
-  border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; cursor: pointer; transition: transform .12s, background .15s; }
-.btn:hover:not(:disabled) { background: var(--surface-2); }
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; cursor: pointer;
+  transition: transform .12s ease-out, background-color .16s ease-out, border-color .16s ease-out, color .16s ease-out, box-shadow .16s ease-out, filter .16s ease-out; }
+.btn:hover:not(:disabled) { background: var(--surface-2); border-color: color-mix(in srgb, var(--line) 50%, var(--line-strong)); }
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn-primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
@@ -74,7 +82,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn-sage:hover:not(:disabled) { background: var(--sage); filter: brightness(1.08); }
 [data-theme="dark"] .btn-sage { color: #1b1916; }
 .btn-sm { min-height: 36px; padding: 0 .7rem; font-size: .875rem; }
-.input { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 .75rem; background: var(--surface); width: 100%; }
+.input { min-height: 44px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 .75rem; background: var(--surface); width: 100%;
+  transition: border-color .16s ease-out, box-shadow .16s ease-out; }
+.input:hover:not(:disabled):not(:focus) { border-color: var(--text); }
+.input:focus { border-color: var(--focus); }
+.input::placeholder { color: var(--muted); opacity: 1; }
+.input:disabled { background: var(--surface-2); cursor: not-allowed; }
 textarea.input { padding: .6rem .75rem; }
 /* 주 메뉴: 5칸 동일 폭. 중간 화면에서는 3열, 좁은 화면에서는 2열로 접는다. */
 .main-nav { display: grid; grid-template-columns: repeat(5, minmax(7.4rem, 8.8rem)); gap: .25rem; }
@@ -175,3 +188,22 @@ table.tbl td { padding: .5rem .6rem; border-bottom: 1px solid var(--line); verti
   backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 14px;
   box-shadow: 0 -4px 18px rgb(60 40 10 / .10), var(--shadow); }
 [data-theme="dark"] .intake-dock { box-shadow: 0 -4px 20px rgb(0 0 0 / .45), var(--shadow); }
+
+/* 불러오는 중 자리 표시(스켈레톤): 실제 내용과 같은 자리를 미리 잡아 화면이 튀지 않게 한다 */
+.skeleton { border-radius: 10px; background: linear-gradient(90deg, var(--surface-2) 0%, color-mix(in srgb, var(--surface-2) 55%, var(--surface)) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%; }
+@media (prefers-reduced-motion: no-preference) { .skeleton { animation: shimmer 1.4s ease-in-out infinite; } }
+@keyframes shimmer { from { background-position: 100% 0 } to { background-position: -100% 0 } }
+
+/* 현황 KPI 카드: 누를 수 있는 카드는 화살표를 항상 보여 주고(호버에만 의존하지 않음), 호버 시 테두리·그림자로 반응 */
+.stat { display: flex; flex-direction: column; gap: .25rem; padding: 1rem; text-align: left; }
+.stat-link { cursor: pointer; transition: border-color .16s ease-out, box-shadow .16s ease-out, transform .16s ease-out; }
+.stat-link:hover { border-color: var(--sage); box-shadow: 0 0 0 1px var(--sage), var(--shadow); }
+.stat-link:active { transform: translateY(1px); }
+.stat-link .stat-go { color: var(--muted); transition: color .16s ease-out, transform .16s ease-out; }
+.stat-link:hover .stat-go { color: var(--sage); transform: translateX(2px); }
+.stat-value { font-size: 1.875rem; font-weight: 800; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.stat-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 9px; background: var(--sage-soft); color: var(--sage); flex: none; }
+.stat-icon.warn { background: var(--accent-soft); color: var(--accent); }
+[data-theme="dark"] .stat-icon.warn { color: var(--accent); }
+.legend-swatch { display: inline-block; width: .75rem; height: .5rem; border-radius: 999px; vertical-align: middle; }
