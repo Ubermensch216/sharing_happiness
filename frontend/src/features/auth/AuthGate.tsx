@@ -31,8 +31,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     <main className="grid min-h-screen place-items-center px-4">
       <div className="card w-full max-w-sm space-y-4 p-6">
         <h1 className="flex items-center justify-center gap-2.5 text-2xl font-extrabold">
-          <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: 'var(--sage)', color: '#fff' }}><Icon as={Leaf} size={22} /></span>
-          행복나눔
+          <span className="brand-icon grid h-9 w-9 place-items-center rounded-xl" style={{ background: 'var(--sage)', color: '#fff' }}><Icon as={Leaf} size={22} /></span>
+          <span className="brand-name">행복나눔</span>
         </h1>
         {status.data
           ? <PasswordForm status={status.data} onDone={() => status.refetch()} />

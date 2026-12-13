@@ -138,6 +138,31 @@ textarea.input { padding: .6rem .75rem; }
 @keyframes appear { from { opacity: 0; transform: translateY(8px) scale(.97) } to { opacity: 1; transform: none } }
 @keyframes fall { to { transform: translateY(105vh) rotate(540deg); opacity: .9 } }
 
+/* 시스템 아이콘·시스템명: 7초에 한 번 잎이 살랑이고, 이어서 옅은 빛이 이름을 훑고 지나간다.
+   아이콘의 은은한 번짐은 등록한 로고(투명 배경)의 모양도 따라가도록 box-shadow 대신 drop-shadow 를 쓴다. */
+.brand-icon { transform-origin: 50% 85%; }
+/* 평소(background-position 100%)에는 글자색만 보이고, 색 띠는 움직이는 동안에만 지나간다. */
+.brand-name {
+  background: linear-gradient(105deg, var(--text) 40%, var(--sage) 47%, color-mix(in srgb, var(--accent) 70%, var(--sage)) 53%, var(--text) 60%) 100% 0 / 300% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  .brand-icon { animation: brand-sway 7s ease-in-out infinite; }
+  .brand-name { animation: brand-sheen 7s ease-in-out infinite; }
+}
+@media (forced-colors: active) { .brand-name { background: none; -webkit-text-fill-color: currentColor; } }
+@keyframes brand-sway {
+  0%, 8%, 42%, 100% { transform: none; }
+  15% { transform: translateY(-2px) rotate(-7deg); }
+  23% { transform: translateY(-1px) rotate(5deg); }
+  31% { transform: rotate(-2.5deg); }
+  0%, 50%, 100% { filter: drop-shadow(0 0 0 transparent); }
+  22% { filter: drop-shadow(0 0 7px color-mix(in srgb, var(--sage) 65%, transparent)); }
+}
+@keyframes brand-sheen {
+  0%, 18% { background-position: 100% 0; }
+  52%, 100% { background-position: 0 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
   .lift { transform: none; }

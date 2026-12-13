@@ -86,9 +86,9 @@ export default function App() {
           <div className="flex items-center gap-3">
             <h1 className="flex items-center gap-2.5 text-[1.6875rem] font-extrabold leading-tight tracking-tight">
               {logoUrl
-                ? <img src={logoUrl} alt="" className="h-9 w-9 rounded-xl object-contain" onError={() => setLogoBroken(logoUrl)} />
-                : <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: 'var(--sage)', color: '#fff' }}><Icon as={Leaf} size={22} /></span>}
-              행복나눔
+                ? <img src={logoUrl} alt="" className="brand-icon h-9 w-9 rounded-xl object-contain" onError={() => setLogoBroken(logoUrl)} />
+                : <span className="brand-icon grid h-9 w-9 place-items-center rounded-xl" style={{ background: 'var(--sage)', color: '#fff' }}><Icon as={Leaf} size={22} /></span>}
+              <span className="brand-name">행복나눔</span>
             </h1>
             {orgName && <span className="org-name" title="이 시스템을 사용하는 기관">{orgName}</span>}
             <span className={`ai-light ${aiOn ? 'on' : ''} ${aiOn && busyAi ? 'busy' : ''}`} role="img" aria-label={aiPill}
