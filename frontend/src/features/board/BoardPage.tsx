@@ -326,9 +326,9 @@ export default function BoardPage() {
           </div>
         </section>
 
-        {/* 대상자 보드 */}
-        <section aria-label="대상자 보드" className="flex min-w-0 flex-col gap-3">
-          <SectionTitle icon={Users} title="대상자 보드" count={board.requests.length}
+        {/* 도움 요청 */}
+        <section aria-label="도움 요청" className="flex min-w-0 flex-col gap-3">
+          <SectionTitle icon={Users} title="도움 요청" count={board.requests.length}
             sub={requests.length !== board.requests.length ? `(표시 ${requests.length})` : draftsByReq.size > 0 ? `(배정 ${draftsByReq.size})` : undefined} />
           <div className="min-w-0">
             <BoardFilters laneCount={laneCount} selectedResource={sel} />

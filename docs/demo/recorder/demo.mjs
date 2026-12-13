@@ -177,7 +177,7 @@ try {
 
   // ───────── ⑤ 매칭 보드 ─────────
   await d.chapter('⑤ 매칭 보드  ·  월 배분과 확정', 66)
-  await scene('이제 이번 달 배분입니다. 왼쪽 <b>자원 덱</b>, 가운데 <b>대상자 보드</b>,\n오른쪽 <b>확정 트레이</b>로 구성됩니다.', async () => {
+  await scene('이제 이번 달 배분입니다. 왼쪽 <b>자원 덱</b>, 가운데 <b>도움 요청</b>,\n오른쪽 <b>확정 트레이</b>로 구성됩니다.', async () => {
     await d.click(nav('매칭 보드'), '클릭')
     await sleep(900)
     await d.point(d.fl.getByLabel('확정 트레이'), '확정 트레이', { move: false })
