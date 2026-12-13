@@ -36,7 +36,7 @@
 |---|---|---|
 | 운영체제 | Windows 10 / 11 (64bit) | Windows 10 / 11 (64bit) |
 | **Python** | **3.12 이상 (없으면 `setup.bat`이 자동 설치)** | **3.12 이상 (`setup.bat`이 자동 설치)** |
-| **Node.js** | **필요 없음** (빌드된 화면 `frontend/dist` 포함) | 20 이상 (없으면 `setup.bat`이 자동 설치) |
+| **Node.js** | **필요 없음** (빌드된 화면 `frontend/dist` 포함) | 20 이상 (없으면 `setup.bat`이 프로젝트 안 `tools\node`에 압축판을 자동 준비, 관리자 권한 불필요) |
 | **AI 기능 (선택)** | RAM 16GB 권장 · [Ollama](https://ollama.com) + `gemma4:e2b`, `bge-m3` (`setup.bat`이 자동 설치) | 동일 |
 | 브라우저 | Chrome / Edge 최신 버전 | 동일 |
 
@@ -48,16 +48,24 @@
 
 ### 2.1 처음 한 번만: 압축 풀고 `setup.bat` 실행
 
-1. 배포 파일(`sharing_happiness_deploy.zip`)을 원하는 위치(예: `C:\sharing_happiness`)에 풉니다.  
-   *(경로에 한글이나 공백이 적을수록 좋습니다.)*
-2. 폴더 안의 **`setup.bat`** 을 더블클릭합니다. *(처음 한 번은 인터넷 연결이 필요합니다.)*
-3. `setup.bat`이 아래 6단계를 알아서 진행합니다. 창이 닫힐 때까지 기다리면 됩니다.
-   - **[1/6] Python 3.12+ 확인 및 설치**: Python 3.12 이상이 없거나 Windows Store의 빈 바로가기만 있으면, `winget` 또는 공식 설치 파일(`python-3.12.10-amd64.exe`)로 자동 설치합니다. 관리자 권한 없이 사용자 경로에 설치하고 PATH도 자동으로 등록합니다.
-   - **[2/6] Python 가상환경 준비**: `backend\.venv` 폴더를 만듭니다. 다른 PC에서 복사해 온 가상환경이 있으면 이 PC에 맞게 다시 만듭니다.
-   - **[3/6] 백엔드 패키지 설치**: 실행에 꼭 필요한 패키지 6개(`fastapi`, `uvicorn`, `sqlalchemy`, `openpyxl`, `httpx`, `python-multipart`)만 설치하므로 금방 끝납니다.
-   - **[4/6] 화면 파일 확인 및 빌드**: 배포 패키지에는 빌드된 화면(`frontend\dist`)이 들어 있어 바로 넘어갑니다. *(`frontend\dist`가 없는 소스 상태라면 Node.js LTS를 설치한 뒤 화면을 빌드합니다.)*
-   - **[5/6] Ollama 확인 및 설치 (선택)**: 로컬 AI 실행기 Ollama가 없으면 `winget` 또는 공식 설치 파일(`OllamaSetup.exe`)로 설치하고 서버를 켭니다.
-   - **[6/6] AI 모델 내려받기 (선택)**: 추론 모델(`gemma4:e2b`)과 문장 의미 비교 모델(`bge-m3`)을 내려받습니다. *(용량이 커서 네트워크에 따라 몇 분 걸릴 수 있습니다. 실패해도 규칙 기반 기능은 정상 동작합니다.)*
+1. 배포 파일(`sharing_happiness_deploy.zip`)을 마우스 오른쪽 버튼 → **[압축 풀기]** 로 원하는 위치(예: `C:\sharing_happiness`)에 **모두** 풉니다.  
+   *(ZIP 안에서 바로 실행하면 안 됩니다. 경로에 한글·공백이 있어도 동작하지만 짧은 경로를 권장합니다.)*
+2. 폴더 안의 **`setup.bat`** 을 더블클릭합니다. *(처음 한 번은 인터넷 연결이 필요합니다. 관리자 권한은 필요 없습니다.)*
+3. `setup.bat`이 아래 6단계를 알아서 진행합니다. 여러 번 실행해도 안전하며, 이미 준비된 단계는 건너뜁니다.
+   - **[1/6] Python 확인 및 설치**: Python 3.12~3.14 가 없거나 Windows Store의 빈 바로가기만 있으면, 공식 설치 파일(`python-3.12.10-amd64.exe`, 서명 검증)로 **사용자 계정에** 설치합니다. 실패하면 `winget`으로 다시 시도합니다.
+   - **[2/6] Python 가상환경 준비**: `backend\.venv` 폴더를 만듭니다. 다른 PC에서 복사해 와 깨진 가상환경은 자동으로 지우고 다시 만듭니다.
+   - **[3/6] 백엔드 패키지 설치**: 실행에 꼭 필요한 패키지 6개(`fastapi`, `uvicorn`, `sqlalchemy`, `openpyxl`, `httpx`, `python-multipart`)를 설치하고, 실제로 불러와지는지 검증합니다. 네트워크 오류 시 한 번 더 시도합니다.
+   - **[4/6] 화면 파일 확인 및 빌드**: 배포 패키지에는 빌드된 화면(`frontend\dist`)이 들어 있어 바로 넘어갑니다. *(소스 상태라면 Node.js 압축판을 `tools\node`에 받아(SHA-256 검증) 화면을 빌드합니다. PC에 Node.js 를 설치하지 않습니다.)*
+   - **[5/6] Ollama 확인 및 설치 (선택)**: 로컬 AI 실행기 Ollama가 없으면 공식 설치 파일(`OllamaSetup.exe`) 또는 `winget`으로 설치하고 서버를 켭니다.
+   - **[6/6] AI 모델 내려받기 (선택)**: 추론 모델(`gemma4:e2b`)과 문장 의미 비교 모델(`bge-m3`)을 내려받습니다. *(약 6GB. 실패해도 규칙 기반 기능은 정상 동작하며, `setup.bat`을 다시 실행하면 이어받습니다.)*
+4. 끝나면 단계별 결과가 표시되고 **"지금 바로 서비스를 시작할까요? (Y/N)"** 를 묻습니다. 설치 기록은 `var\logs\setup_날짜_시간.log` 에 남습니다.
+
+| 설치 옵션 (명령 프롬프트에서) | 설명 |
+|---|---|
+| `setup.bat -NoAI` | AI(Ollama·모델) 설치를 건너뜁니다. 메모리가 적거나 인터넷이 느린 PC용 |
+| `setup.bat -Rebuild` | 가상환경과 화면 파일을 처음부터 다시 만듭니다. 이상할 때 복구용 |
+
+> `start.bat`도 실행할 때마다 환경을 점검해, 빠진 것이 있거나 `requirements.txt`가 바뀌었으면 자동으로 설치를 진행합니다.
 
 ### 2.2 (선택) AI 기능만 나중에 켜기
 
@@ -200,7 +208,11 @@ ollama pull bge-m3
 
 | 증상 | 해결 방법 |
 |---|---|
-| `Python 3.12 이상이 필요합니다` 오류 | [python.org](https://www.python.org)에서 Python 3.12 이상을 설치할 때 **`Add python.exe to PATH`** 를 체크하고, PC에 다시 로그인한 뒤 `setup.bat`을 다시 실행 |
+| `Python 자동 설치에 실패했습니다` | [python.org](https://www.python.org/downloads/)에서 Python 3.12 를 설치할 때 **`Add python.exe to PATH`** 를 체크한 뒤 `setup.bat`을 다시 실행 |
+| 설치 중 오류가 났는데 원인을 모르겠음 | `var\logs\setup_*.log`(설치 기록)와 `var\logs\pip.log`(패키지 설치 기록)를 확인하거나 담당자에게 전달 |
+| `scripts\setup.ps1 was not found` | ZIP 안에서 바로 실행한 경우입니다. ZIP 을 마우스 오른쪽 버튼 → **[압축 풀기]** 로 모두 푼 뒤 그 폴더에서 실행 |
+| 패키지·Node.js 다운로드 실패 (회사망) | 회사 방화벽/프록시가 `pypi.org`, `files.pythonhosted.org`, `nodejs.org`, `python.org`, `ollama.com` 을 막는지 전산 담당자에게 확인. 화면이 포함된 배포 ZIP 을 쓰면 Node.js 는 필요 없음 |
+| `문서보안(DRM)으로 암호화되어 있습니다` | 회사 DRM 이 엑셀 파일을 암호화한 경우입니다. DRM 이 해제된 원본 파일로 `data` 폴더의 파일을 바꾸세요 |
 | 브라우저가 자동으로 열리지 않음 | 검은 창에 `Uvicorn running` 이 나올 때까지 3~10초 기다린 뒤 `http://127.0.0.1:8000` 을 직접 입력 |
 | 화면이 하얗거나 예전 화면이 보임 | 브라우저에서 `Ctrl+F5`로 강력 새로고침. 업데이트 직후라면 기존 검은 창을 닫고 `start.bat` 다시 실행 |
 | `포트 8000 을 다른 프로그램이 사용 중` | 8000번 포트를 쓰는 프로그램을 끄거나, `backend\.venv\Scripts\python.exe -m app.cli serve --port 8080 --open` 으로 다른 포트에서 실행 |
@@ -226,6 +238,8 @@ frontend/src/
   features/   dashboard · intake(PersonPanel·PersonSummaryCard·RequestComposer·ResourceMatcher·MatchResourceCard·IntakeDock)
               board(BoardPage·BoardFilters·DeckCard·PersonCard·Tray·AutopilotPanel·StickerDialog)
               registry(RegistryPage·RegistryEditors·RegistryTables·IntakeForms) · review · settings(RulesPanel·CatalogPanel·SystemPanel)
+scripts/      setup.ps1(설치·복구) · start.ps1(실행, -Lan) · load_demo_data.ps1 · common.ps1(공용 함수)
+              ※ 루트의 *.bat 은 이 스크립트를 부르는 ASCII 전용 실행 파일(CRLF). .ps1 은 UTF-8(BOM) 으로 저장
 docs/         USER_GUIDE.md · BUILD_PLAN.md · IMPLEMENTATION_PLAN.md · screenshots/
 data/         테스트 엑셀 3종 (대상자 120 · 자원 40 · 배부 80)
 ```
@@ -253,7 +267,7 @@ npm test && npm run build
 powershell -ExecutionPolicy Bypass -File package_release.ps1
 ```
 
-이 명령은 프런트엔드 프로덕션 빌드와 백엔드 테스트를 먼저 통과시킨 뒤, 실행에 필요한 파일만 골라 배포 폴더(`release\sharing_happiness\`)와 압축 파일(`release\sharing_happiness_deploy.zip`)을 만듭니다.
+이 명령은 실행 스크립트 형식(.bat 의 ASCII·CRLF, .ps1 의 UTF-8 BOM)과 샘플 엑셀(DRM 여부)을 검사하고, 프런트엔드 프로덕션 빌드와 백엔드 테스트를 먼저 통과시킨 뒤, 실행에 필요한 파일만 골라 배포 폴더(`release\sharing_happiness\`)와 압축 파일(`release\sharing_happiness_deploy.zip`)을 만듭니다.
 
 ### 주요 환경변수
 

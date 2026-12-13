@@ -1,33 +1,51 @@
 """대상자 CRUD 및 360도 요약 API."""
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request as HttpRequest
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..codes import normalize_gender
+from ..codes import normalize_gender, parse_rrn
 from ..db.models import Allocation, Person
 from ..matching import eligibility as el
 from ..matching.context import MatchContext
 from ..services import audit, catalog
+from ..services import roster as roster_svc
+from ..services.roster import ROSTER_DROPPED
 from . import serializers as ser
 from .deps import actor, get_db
 from .manage_common import (
-    PersonIn, apply_sort, create_person_model, page_out, validate_birth_date, validate_gender,
+    PersonIn, apply_sort, audit_safe, clean_roster_fields, create_person_model, page_out, validate_birth_date,
+    validate_gender,
 )
 
 router = APIRouter()
 
 
 @router.get("/persons")
-def persons(q: str = "", protection: str = "", district: str = "", gender: str = "", sort: str = "", order: str = "asc",
-            page: int = 1, size: int = 50, db: Session = Depends(get_db)):
+def persons(q: str = "", protection: str = "", district: str = "", gender: str = "", roster: str = "",
+            qualification_class: str = "", sort: str = "", order: str = "asc", page: int = 1, size: int = 50,
+            db: Session = Depends(get_db)):
+    """roster: '' 전체 | active 지원 대상 | dropped 명단 제외. qualification_class: 수급자 | 차상위 | none(없음)"""
     stmt = select(Person)
+    if qualification_class:
+        stmt = stmt.where(Person.qualification_class == ("" if qualification_class == "none" else qualification_class))
+    if roster == "active":
+        stmt = stmt.where(Person.roster_status != ROSTER_DROPPED)
+    elif roster == "dropped":
+        stmt = stmt.where(Person.roster_status == ROSTER_DROPPED)
     if q:
         q_clean = q.strip()
-        stmt = stmt.where(or_(Person.name.contains(q_clean), Person.phone.contains(q_clean), Person.district.contains(q_clean)))
+        conds = [Person.name.contains(q_clean), Person.phone.contains(q_clean), Person.district.contains(q_clean),
+                 Person.mobile.contains(q_clean), Person.head_name.contains(q_clean), Person.address.contains(q_clean),
+                 Person.qualification.contains(q_clean)]
+        if re.fullmatch(r"\d{6}", q_clean):          # 생년월일 6자리(주민번호 앞자리)로만 찾을 수 있다
+            conds.append(Person.rrn.startswith(q_clean))
+        stmt = stmt.where(or_(*conds))
     if protection:
         stmt = stmt.where(Person.protection_class == protection)
     if district:
@@ -39,6 +57,11 @@ def persons(q: str = "", protection: str = "", district: str = "", gender: str =
         "name": Person.name, "gender": Person.gender, "protection_class": Person.protection_class,
         "district": Person.district, "birth_date": Person.birth_date,
         "phone": Person.phone, "household_note": Person.household_note,
+        "qualification": Person.qualification, "qualification_class": Person.qualification_class,
+        "household_size": Person.household_size,
+        "head_name": Person.head_name, "relation_to_head": Person.relation_to_head,
+        "disability_type": Person.disability_type, "disability_grade": Person.disability_grade,
+        "mobile": Person.mobile, "address": Person.address, "dropped_at": Person.dropped_at,
     }, Person.id)
     rows = db.scalars(stmt.offset((page - 1) * size).limit(size))
     return page_out(total, [ser.person_out(p) for p in rows], page, size)
@@ -78,8 +101,16 @@ def person_summary(pid: int, month: str | None = None, db: Session = Depends(get
         .limit(10)
     ))
 
+    household = []
+    if p.head_rrn:
+        household = [
+            {"id": m.id, "name": m.name, "relation_to_head": m.relation_to_head or "", "gender": m.gender or "",
+             "birth_date": ser.d(m.birth_date), "is_self": m.id == p.id}
+            for m in db.scalars(select(Person).where(Person.head_rrn == p.head_rrn).order_by(Person.birth_date, Person.id))
+        ]
     return {
         "person": ser.person_out(p),
+        "household": household,
         "month": ctx.month,
         "month_count": ctx.person_month_count(pid),
         "max_monthly_allocations": int(ctx.settings["max_monthly_allocations"]),
@@ -93,7 +124,7 @@ def person_summary(pid: int, month: str | None = None, db: Session = Depends(get
 @router.post("/persons", status_code=201)
 def person_create(body: PersonIn, request: HttpRequest, db: Session = Depends(get_db)):
     p = create_person_model(db, body)
-    audit.log(db, "person.create", "person", p.id, after=body.model_dump(mode="json", exclude={"phone", "household_note"}), actor=actor(request))
+    audit.log(db, "person.create", "person", p.id, after=audit_safe(body.model_dump(mode="json")), actor=actor(request))
     db.commit()
     return ser.person_out(p)
 
@@ -121,8 +152,56 @@ def person_update(pid: int, body: dict, request: HttpRequest, db: Session = Depe
                 p.gender = validate_gender(body[k])
             else:
                 setattr(p, k, body[k])
+    roster = clean_roster_fields(db, body, p)
+    for k, v in roster.items():
+        before[k] = getattr(p, k)
+        if k != "qualifications":
+            setattr(p, k, v)
+    if "qualifications" in roster:
+        roster_svc.apply_qualifications(db, p, roster["qualifications"])
+    elif p.qualification_class:           # 자격분류가 있으면 보호구분은 자격분류를 따른다(직접 변경보다 우선)
+        p.protection_class = roster_svc.protection_for_class(db, p.qualification_class)
+    if roster.get("rrn") and before.get("rrn") != roster["rrn"]:
+        rrn_bd, rrn_gender = parse_rrn(roster["rrn"])   # 주민번호가 바뀌면 생년월일·성별을 따라 맞춘다(직접 입력한 값 우선)
+        if rrn_bd and not body.get("birth_date"):
+            p.birth_date, p.birth_year = rrn_bd, rrn_bd.year
+        if rrn_gender and not body.get("gender"):
+            p.gender = rrn_gender
     p.history_only = False
-    audit.log(db, "person.update", "person", p.id, before={k: v for k, v in before.items() if k not in ("phone", "household_note")}, actor=actor(request))
+    audit.log(db, "person.update", "person", p.id, before=audit_safe(before), actor=actor(request))
+    db.commit()
+    return ser.person_out(p)
+
+
+class DropIn(BaseModel):
+    reason: str = Field(default="", max_length=200)
+
+
+@router.post("/persons/{pid}/drop")
+def person_drop(pid: int, body: DropIn, request: HttpRequest, db: Session = Depends(get_db)):
+    """명단 제외로 분류(자원 연계 제외, 데이터·이력은 보존). 초안 배부는 지우고 확정 대기 배부는 목록으로 알려 준다."""
+    p = db.get(Person, pid)
+    if p is None:
+        raise HTTPException(404, "대상자를 찾을 수 없습니다")
+    if p.roster_status == ROSTER_DROPPED:
+        raise HTTPException(409, "이미 명단 제외된 대상자입니다")
+    out = roster_svc.drop_person(db, p, body.reason.strip() or "담당자가 직접 명단 제외")
+    audit.log(db, "person.drop", "person", pid, after={"reason": p.dropped_reason, "drafts_removed": out["drafts_removed"],
+                                                       "pending_confirmed": len(out["pending_confirmed"])}, actor=actor(request))
+    db.commit()
+    return {"person": ser.person_out(p), **out}
+
+
+@router.post("/persons/{pid}/restore")
+def person_restore(pid: int, request: HttpRequest, db: Session = Depends(get_db)):
+    p = db.get(Person, pid)
+    if p is None:
+        raise HTTPException(404, "대상자를 찾을 수 없습니다")
+    if p.roster_status != ROSTER_DROPPED:
+        raise HTTPException(409, "명단 제외 상태가 아닙니다")
+    before = {"reason": p.dropped_reason}
+    roster_svc.restore_person(p)
+    audit.log(db, "person.restore", "person", pid, before=before, actor=actor(request))
     db.commit()
     return ser.person_out(p)
 

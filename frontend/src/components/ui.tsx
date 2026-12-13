@@ -38,6 +38,17 @@ export function ProtChip({ value }: { value: string }) {
   return <span className={`chip border-transparent ${PROTECTION_STYLE[value] ?? 'bg-[var(--prot-3)] text-[var(--prot-3-fg)]'}`}>{value}</span>
 }
 
+/** 자격분류(자동) + 자격명 칩 여러 개. 자격이 없으면 아무것도 그리지 않는다. */
+export function QualChips({ items, cls, showClass = true }: { items?: string[]; cls?: string; showClass?: boolean }) {
+  if (!items?.length) return null
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {showClass && cls && <span className="chip font-bold" title="자격분류(자격명에서 자동 결정)">{cls}</span>}
+      {items.map(q => <span key={q} className="chip text-xs">{q}</span>)}
+    </span>
+  )
+}
+
 /** 성별 선택: 미선택 / 남 / 여 3단 토글 */
 export function GenderInput({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const opts = [{ key: '', label: '미선택' }, { key: '남', label: '남' }, { key: '여', label: '여' }]

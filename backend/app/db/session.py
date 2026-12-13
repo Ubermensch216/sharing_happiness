@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .. import config
 from .models import Base
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 7
 
 
 def make_engine(path: Path | str | None = None) -> Engine:

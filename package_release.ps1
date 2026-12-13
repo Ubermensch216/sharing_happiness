@@ -27,6 +27,32 @@ Write-Host "============================================================" -Foreg
 Write-Host " 행복나눔 AI 매칭 서비스 v$Version 배포 패키징" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
+# setup.bat 이 받아 둔 휴대용 Node.js(tools\node)가 있으면 PATH 에 추가
+$PortableNode = Join-Path $Root "tools\node"
+if ((Test-Path (Join-Path $PortableNode "node.exe")) -and -not (Get-Command npm -ErrorAction SilentlyContinue)) {
+    $env:PATH = "$PortableNode;$env:PATH"
+}
+
+# 0. 실행 스크립트 형식 검증 (.bat 은 ASCII + CRLF, .ps1 은 UTF-8 BOM 이어야 새 PC 에서 깨지지 않음)
+foreach ($f in @("setup.bat", "start.bat", "start_lan.bat", "load_demo_data.bat")) {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $Root $f))
+    if (@($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) { throw "$f 에 ASCII 가 아닌 문자가 있습니다." }
+    for ($i = 0; $i -lt $bytes.Length; $i++) {
+        if ($bytes[$i] -eq 10 -and ($i -eq 0 -or $bytes[$i - 1] -ne 13)) { throw "$f 의 줄바꿈이 CRLF 가 아닙니다." }
+    }
+}
+# DRM 암호화 등으로 열 수 없는 샘플 엑셀은 패키지에서 제외하고 알린다.
+$Samples = @(Get-ChildItem (Join-Path $Root "data\*.xlsx") | Where-Object {
+    $b = [IO.File]::ReadAllBytes($_.FullName)
+    $ok = $b.Length -ge 2 -and $b[0] -eq 0x50 -and $b[1] -eq 0x4B
+    if (-not $ok) { Write-Warning "data\$($_.Name) 는 열 수 없는 파일(DRM 암호화 등)이라 패키지에서 제외합니다." }
+    $ok
+})
+foreach ($f in Get-ChildItem (Join-Path $Root "scripts\*.ps1")) {
+    $b = [IO.File]::ReadAllBytes($f.FullName)
+    if ($b.Length -lt 3 -or $b[0] -ne 0xEF -or $b[1] -ne 0xBB -or $b[2] -ne 0xBF) { throw "scripts\$($f.Name) 는 UTF-8(BOM) 으로 저장해야 합니다." }
+}
+
 # 1. 프런트엔드 테스트 & 프로덕션 빌드
 Write-Host "`n[1/4] 프런트엔드 빌드 중..." -ForegroundColor Yellow
 Push-Location (Join-Path $Root "frontend")
@@ -67,6 +93,9 @@ New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 foreach ($f in @("README.md", "setup.bat", "start.bat", "start_lan.bat", "load_demo_data.bat")) {
     Copy-Item (Join-Path $Root $f) (Join-Path $StageDir $f) -Force
 }
+# 설치/실행 로직 (setup.bat 등이 호출하는 PowerShell 스크립트)
+New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "scripts") | Out-Null
+Copy-Item (Join-Path $Root "scripts\*.ps1") (Join-Path $StageDir "scripts") -Force
 
 # 백엔드 런타임 (app/ + requirements.txt 만, __pycache__/*.pyc 제외)
 $StageBackend = Join-Path $StageDir "backend"
@@ -93,7 +122,7 @@ Copy-Item (Join-Path $DistSrc "*") $DistDst -Recurse -Force
 # 체험용 샘플 엑셀
 $DataDst = Join-Path $StageDir "data"
 New-Item -ItemType Directory -Force -Path $DataDst | Out-Null
-Copy-Item (Join-Path $Root "data\*.xlsx") $DataDst -Force
+$Samples | ForEach-Object { Copy-Item $_.FullName $DataDst -Force }
 
 # 매뉴얼 문서 & 스크린샷
 $DocsDst = Join-Path $StageDir "docs"

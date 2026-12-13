@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api, qs } from '../../api'
 import { DistrictSelect, useTypeMeta } from '../../lib/useCodes'
 import type { Page, PersonItem, PersonSummary } from '../../types'
-import { BirthDateInput, Field, GenderInput, ProtChip, StepBadge, calcAge } from '../../components/ui'
+import { BirthDateInput, Field, GenderInput, ProtChip, QualChips, StepBadge, calcAge } from '../../components/ui'
 import { Icon, Search, UserPlus, Users } from '../../components/icons'
 import { PersonSummaryCard } from './PersonSummaryCard'
 
@@ -108,6 +108,7 @@ export function PersonPanel({
                               <div className="mt-0.5 truncate text-xs" style={{ color: 'var(--muted)' }}>
                                 {p.district || '동 미등록'}{p.birth_date ? ` · ${p.birth_date}` : ''}{p.phone ? ` · ${p.phone}` : ''}
                               </div>
+                              {!!p.qualifications?.length && <div className="mt-1"><QualChips items={p.qualifications} cls={p.qualification_class} /></div>}
                             </div>
                             <ProtChip value={p.protection_class} />
                           </button>

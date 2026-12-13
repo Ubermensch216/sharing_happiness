@@ -6,6 +6,7 @@ import { useUi } from '../../store'
 import type { TypeCode } from '../../types'
 import { ColorPicker, Field, Modal } from '../../components/ui'
 import { Icon, Sparkles, Camera, TriangleAlert, Bot } from '../../components/icons'
+import { RosterReviewDialog, type DropScope, type RosterDiff } from './RosterReview'
 
 interface ResPreview {
   source: string; type: TypeCode | ''; category: string; description: string
@@ -84,15 +85,53 @@ interface ImportResult { kind: string; rows: number; unmapped_headers: string[];
 interface ExcelPreview {
   kind: string; rows: number; headers: string[]; unmapped_headers: string[]; fields: { field: string; label: string }[]
   suggestions: { source: string; suggestions: Record<string, string> }; sample: Record<string, string>[]
+  diff?: RosterDiff
 }
 interface MapDialog { file: File; pv: ExcelPreview; choice: Record<string, string>; done: (m: Record<string, string> | null) => void }
-const KIND_NAME: Record<string, string> = { beneficiaries: '대상자', resources: '자원', allocations: '배부' }
+const KIND_NAME: Record<string, string> = { roster: '대상자 명부', beneficiaries: '대상자 요청', resources: '자원', allocations: '배부' }
+const ROSTER_LABEL: [string, string][] = [
+  ['added', '추가'], ['updated', '갱신'], ['restored', '복원'], ['unchanged', '변경 없음'], ['skipped', '건너뜀(오류)'],
+  ['missing', '엑셀에서 없어짐'], ['dropped', '명단 제외'], ['drafts_removed', '초안 배부 삭제'],
+  ['linked_existing', '기존 대상자와 연결'], ['duplicates_in_file', '파일 내 중복'],
+]
+
+function RosterResult({ r }: { r: ImportResult }) {
+  const errors: { row: number; reason: string }[] = r.errors ?? []
+  const warnings: { row: number; reason: string }[] = r.warnings ?? []
+  const pending: { allocation_id: number; person_name: string; description: string; month: string }[] = r.pending_confirmed ?? []
+  return (
+    <>
+      <b>{KIND_NAME.roster}</b> {r.rows}행 → {ROSTER_LABEL.filter(([k]) => r[k] || ['added', 'updated', 'restored', 'skipped'].includes(k)).map(([k, l]) => `${l} ${r[k] ?? 0}${k === 'restored' || k === 'dropped' ? '명' : ''}`).join(', ')}
+      {r.ignored_headers?.length > 0 && <span style={{ color: 'var(--muted)' }}> · 무시한 열: {r.ignored_headers.join(', ')}</span>}
+      {r.missing > 0 && !r.dropped && <div className="text-xs" style={{ color: 'var(--warn)' }}>엑셀에서 없어진 {r.missing}명은 그대로 두었습니다. [대상자] 목록에서 직접 ‘명단 제외’할 수 있습니다.</div>}
+      {pending.length > 0 && (
+        <div className="mt-1 text-xs" style={{ color: 'var(--warn)' }}>
+          명단 제외된 대상자에게 확정됐지만 아직 배부 완료 전인 배부 {pending.length}건이 있습니다. [배부 현황]에서 완료·취소를 정하세요:{' '}
+          {pending.slice(0, 10).map(p => `${p.person_name}(${p.description}, ${p.month})`).join(', ')}{pending.length > 10 ? ' …' : ''}
+        </div>
+      )}
+      {(errors.length > 0 || warnings.length > 0) && (
+        <details className="mt-1">
+          <summary className="cursor-pointer" style={{ color: errors.length ? 'var(--danger)' : 'var(--warn)' }}>
+            오류 {errors.length}행 · 확인 필요 {warnings.length}건 보기
+          </summary>
+          <ul className="mt-1 max-h-48 space-y-0.5 overflow-auto text-xs">
+            {errors.map((e, i) => <li key={`e${i}`} style={{ color: 'var(--danger)' }}>{e.row}행: {e.reason}</li>)}
+            {warnings.map((w, i) => <li key={`w${i}`} style={{ color: 'var(--warn)' }}>{w.row}행: {w.reason}</li>)}
+          </ul>
+        </details>
+      )}
+    </>
+  )
+}
 
 export function ExcelImport() {
   const ui = useUi(); const qc = useQueryClient()
   const [results, setResults] = useState<ImportResult[]>([]); const [busy, setBusy] = useState(false)
   const [dlg, setDlg] = useState<MapDialog | null>(null)
+  const [review, setReview] = useState<{ file: File; diff: RosterDiff; done: (v: { scope: DropScope; expected: number } | null) => void } | null>(null)
   const report = results.at(-1)?.report
+  const askReview = (file: File, diff: RosterDiff) => new Promise<{ scope: DropScope; expected: number } | null>(done => setReview({ file, diff, done }))
   const dupFields = dlg ? Object.values(dlg.choice).filter(f => f !== 'ignore').filter((f, i, a) => a.indexOf(f) !== i) : []
   const askMapping = (file: File, pv: ExcelPreview) => new Promise<Record<string, string> | null>(done => {
     const choice: Record<string, string> = {}
@@ -102,18 +141,25 @@ export function ExcelImport() {
   const upload = async (files: FileList | null) => {
     if (!files?.length) return
     setBusy(true)
-    const order = (n: string) => /(benef|대상)/i.test(n) ? 0 : /(resource|자원)/i.test(n) ? 1 : 2
+    const order = (n: string) => /(roster|명부)/i.test(n) ? -1 : /(benef|대상)/i.test(n) ? 0 : /(resource|자원)/i.test(n) ? 1 : 2
     const list = Array.from(files).sort((a, b) => order(a.name) - order(b.name))
     try {
       for (const f of list) {
         const pv = await api.upload<ExcelPreview>('/api/io/preview', f)
         let mapping: Record<string, string> | undefined
-        if (pv.unmapped_headers.length) {
+        const extra: Record<string, string> = {}
+        if (pv.kind === 'roster' && pv.diff) {          // 명부는 기존 대상자와 비교 결과를 확인받은 뒤 적용
+          const ok = await askReview(f, pv.diff)
+          if (ok === null) { ui.toast('info', `${f.name}: 적용하지 않았습니다`); continue }
+          extra.drop_scope = ok.scope
+          if (ok.scope !== 'none') extra.expected_missing = String(ok.expected)
+        } else if (pv.unmapped_headers.length) {
           const m = await askMapping(f, pv)
           if (m === null) { ui.toast('info', `${f.name}: 건너뛰었습니다`); continue }
           mapping = m
         }
-        const r = await api.upload<ImportResult>('/api/io/import', f, mapping ? { mapping: JSON.stringify(mapping) } : {})
+        if (mapping) extra.mapping = JSON.stringify(mapping)
+        const r = await api.upload<ImportResult>('/api/io/import', f, extra)
         setResults(s => [...s, r]); ui.toast('ok', `${f.name}: ${KIND_NAME[r.kind] ?? r.kind} ${r.rows}행 처리`)
       }
       qc.invalidateQueries()
@@ -124,12 +170,18 @@ export function ExcelImport() {
       <section className="card p-4">
         <h3 className="mb-1 font-bold">엑셀 가져오기</h3>
         <p className="mb-3 text-sm" style={{ color: 'var(--muted)' }}>기존 시스템의 엑셀(대상자·자원·배부) 3종을 한 번에 선택하세요. 헤더로 종류를 자동 판별하고, 같은 파일을 다시 가져와도 중복되지 않습니다. 가져오기 전 DB 백업이 자동 생성됩니다.</p>
+        <p className="mb-3 text-sm" style={{ color: 'var(--muted)' }}><b>대상자 명부</b>(관리행정동·자격명·가구주성명·가구원주민등록번호 등)를 올리면 가구원주민등록번호를 기준으로 기존 대상자는 갱신하고 새 대상자는 추가합니다. 명부 항목이 아닌 열은 무시합니다.</p>
         <label className="grid cursor-pointer place-items-center rounded-xl border-2 border-dashed p-8 text-center" style={{ borderColor: 'var(--line)' }}
           onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(e.dataTransfer.files) }}>
           <span className="font-semibold">{busy ? '가져오는 중…' : '여기에 .xlsx 파일을 놓거나 클릭해서 선택'}</span>
           <input type="file" accept=".xlsx,.xlsm" multiple className="sr-only" disabled={busy} onChange={e => { upload(e.target.files); e.target.value = '' }} />
         </label>
       </section>
+      {review && (
+        <RosterReviewDialog fileName={review.file.name} diff={review.diff}
+          onCancel={() => { review.done(null); setReview(null) }}
+          onApply={(scope, expected) => { review.done({ scope, expected }); setReview(null) }} />
+      )}
       {dlg && (
         <Modal title={`열 이름 확인: ${dlg.file.name}`} wide onClose={() => { dlg.done(null); setDlg(null) }}>
           <p className="mb-3 text-sm">인식하지 못한 열 {dlg.pv.unmapped_headers.length}개가 있습니다. {dlg.pv.suggestions.source === 'llm' ? 'AI가' : '규칙으로'} 추천한 연결을 확인하고 필요하면 바꾸세요. 연결하지 않은 열은 무시됩니다.</p>
@@ -159,7 +211,7 @@ export function ExcelImport() {
         <section className="card p-4" aria-live="polite">
           <h3 className="mb-2 font-bold">가져오기 결과</h3>
           <ul className="space-y-1 text-sm">
-            {results.map((r, i) => (
+            {results.map((r, i) => r.kind === 'roster' ? <li key={i}><RosterResult r={r} /></li> : (
               <li key={i}><b>{KIND_NAME[r.kind]}</b> {r.rows}행 →{' '}
                 {Object.entries(r).filter(([k, v]) => typeof v === 'number' && !['rows', 'ai_queued'].includes(k)).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(', ')}
                 {r.unmapped_headers.length > 0 && <span style={{ color: 'var(--warn)' }}> · 인식 못한 열: {r.unmapped_headers.join(', ')}</span>}</li>

@@ -13,8 +13,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..codes import (
-    ALLOWED_TYPE_ICONS, CATEGORIES, CATEGORY_LABELS, GENDERS, PROTECTION_CLASSES, PROTECTION_WEIGHT,
-    TYPE_ICONS, TYPE_SHORTS, TYPES, VULNERABILITY_TAGS, _TYPE_ALIASES, type_of_category,
+    ALLOWED_TYPE_ICONS, CATEGORIES, CATEGORY_LABELS, DISABILITY_GRADES, DISABILITY_TYPES, GENDERS,
+    PROTECTION_CLASSES, PROTECTION_WEIGHT, QUALIFICATIONS, TYPE_ICONS, TYPE_SHORTS, TYPES, VULNERABILITY_TAGS,
+    _TYPE_ALIASES, type_of_category,
 )
 from ..db.kv import get_setting, set_setting
 from ..db.models import Allocation, Donor, Person, Request, Resource
@@ -307,6 +308,9 @@ def code_table(s: Session) -> dict:
         "districts": district_names(s),
         "genders": list(GENDERS),
         "vulnerability_tags": VULNERABILITY_TAGS,
+        "qualifications": {k: list(v) for k, v in QUALIFICATIONS.items()},
+        "disability_types": list(DISABILITY_TYPES),
+        "disability_grades": list(DISABILITY_GRADES),
     }
 
 

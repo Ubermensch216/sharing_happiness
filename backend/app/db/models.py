@@ -25,6 +25,28 @@ class Person(Base):
     household_note: Mapped[str] = mapped_column(Text, default="")
     phone: Mapped[str] = mapped_column(String(40), default="")
     history_only: Mapped[bool] = mapped_column(default=False)  # 배부 이력에서만 발견되어 생성된 사람
+    # --- 대상자 명부(가구원 단위). 사람 1명 = 가구원 1명이며, 가구는 가구주주민번호로 묶는다. ---
+    # name = 가구원성명, district = 관리행정동, phone = 전화번호
+    rrn: Mapped[str] = mapped_column(String(14), default="", server_default="", index=True)       # 가구원주민등록번호(명부 키)
+    # 자격명은 여러 개일 수 있다: qualifications(목록)가 원본, qualification 은 정렬·검색용 ', ' 연결 문자열,
+    # qualification_class 는 목록에서 자동으로 정한 자격분류(수급자 > 차상위, 없으면 '')
+    qualification: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    qualifications: Mapped[Any] = mapped_column(JSON, default=list, server_default="[]")
+    qualification_class: Mapped[str] = mapped_column(String(10), default="", server_default="", index=True)
+    household_size: Mapped[int | None] = mapped_column(Integer, nullable=True)                     # 가구원수
+    head_name: Mapped[str] = mapped_column(String(60), default="", server_default="")             # 가구주성명
+    head_rrn: Mapped[str] = mapped_column(String(14), default="", server_default="", index=True)  # 가구주주민번호
+    relation_to_head: Mapped[str] = mapped_column(String(20), default="", server_default="")      # 가구주와의관계
+    address: Mapped[str] = mapped_column(String(200), default="", server_default="")              # 주소
+    medical_aid: Mapped[str] = mapped_column(String(20), default="", server_default="")           # 의료급여
+    disability_type: Mapped[str] = mapped_column(String(20), default="", server_default="")       # 장애유형
+    disability_grade: Mapped[str] = mapped_column(String(20), default="", server_default="")      # 장애정도
+    mobile: Mapped[str] = mapped_column(String(40), default="", server_default="")                # 모바일번호
+    held_qualifications: Mapped[str] = mapped_column(Text, default="", server_default="")         # 보유자격
+    # 명단 상태: '' = 지원 대상, 'dropped' = 명단 제외(최신 명부 엑셀에서 빠짐 등). 삭제하지 않고 자원 연계에서만 뺀다.
+    roster_status: Mapped[str] = mapped_column(String(12), default="", server_default="", index=True)
+    dropped_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    dropped_reason: Mapped[str] = mapped_column(String(200), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 

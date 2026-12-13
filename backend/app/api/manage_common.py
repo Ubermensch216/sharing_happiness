@@ -8,9 +8,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, nulls_last, select
 from sqlalchemy.orm import Session
 
-from ..codes import GENDERS, normalize_gender
+from ..codes import (
+    ALL_QUALIFICATIONS, DISABILITY_GRADES, DISABILITY_TYPES, GENDERS, canonical_qualifications, mask_rrn,
+    normalize_disability_grade, normalize_disability_type, normalize_gender, normalize_rrn, parse_rrn,
+    split_qualifications,
+)
 from ..db.models import Allocation, Person
 from ..services import catalog
+from ..services import roster as roster_svc
 
 
 def enqueue_ai(request: HttpRequest, kind: str, entity_id: int) -> None:
@@ -71,6 +76,106 @@ class PersonIn(BaseModel):
     birth_date: date | None = None
     household_note: str = ""
     phone: str = ""
+    # 대상자 명부 항목
+    rrn: str = ""                      # 가구원주민등록번호(원문 입력, 응답에는 마스킹 값만)
+    qualifications: list[str] = Field(default_factory=list, max_length=20)   # 자격분류는 여기서 자동 결정
+    household_size: int | None = Field(default=None, ge=1, le=99)
+    head_name: str = Field(default="", max_length=60)
+    head_rrn: str = ""
+    relation_to_head: str = Field(default="", max_length=20)
+    address: str = Field(default="", max_length=200)
+    medical_aid: str = Field(default="", max_length=20)
+    disability_type: str = ""
+    disability_grade: str = ""
+    mobile: str = Field(default="", max_length=40)
+    held_qualifications: str = ""
+
+
+# 감사 로그·오류 메시지에 원문으로 남기지 않는 개인정보 항목
+PII_FIELDS = {"phone", "household_note", "rrn", "head_rrn", "mobile", "address"}
+ROSTER_TEXT_LIMITS = {"head_name": 60, "relation_to_head": 20, "address": 200, "medical_aid": 20, "mobile": 40}
+
+
+def audit_safe(data: dict) -> dict:
+    """감사 로그용: 개인정보 항목은 값 대신 마스킹(주민번호) 또는 '(변경)' 표시만 남긴다."""
+    out = {}
+    for k, v in data.items():
+        if k in ("rrn", "head_rrn"):
+            out[k] = mask_rrn(v)
+        elif k in PII_FIELDS:
+            continue
+        else:
+            out[k] = v.isoformat() if isinstance(v, date) else v
+    return out
+
+
+def validate_rrn(db: Session, raw, label: str, *, unique_for: int | None = None, check_unique: bool = False) -> str:
+    """빈 값 허용. 값이 있으면 13자리 주민번호여야 하고, 가구원 주민번호는 다른 대상자와 겹치면 안 된다."""
+    if raw is None or str(raw).strip() == "":
+        return ""
+    v = normalize_rrn(raw)
+    if not v:
+        raise HTTPException(422, f"{label} 형식이 올바르지 않습니다 (예: 900101-1234567)")
+    if check_unique:
+        stmt = select(Person.id).where(Person.rrn == v)
+        if unique_for is not None:
+            stmt = stmt.where(Person.id != unique_for)
+        if db.scalar(stmt) is not None:
+            raise HTTPException(409, f"같은 {label}의 대상자가 이미 있습니다")
+    return v
+
+
+def validate_choice(raw, allowed: list[str], label: str, normalize, current: str | None = None) -> str:
+    """선택 목록 값 검증. 엑셀에서 들어온 목록 밖의 기존 값은 그대로 두는 것만 허용한다."""
+    v = normalize(raw) if raw not in (None, "") else ""
+    if not v or v in allowed or (current is not None and v == current):
+        return v
+    raise HTTPException(422, f"{label}은(는) {allowed} 중 하나여야 합니다")
+
+
+def clean_roster_fields(db: Session, data: dict, current: Person | None = None) -> dict:
+    """data 안의 명부 항목만 검증·정규화해 돌려준다(없는 키는 건드리지 않음)."""
+    out: dict = {}
+    pid = current.id if current is not None else None
+    if "rrn" in data:
+        out["rrn"] = validate_rrn(db, data["rrn"], "가구원주민등록번호", unique_for=pid, check_unique=True)
+    if "head_rrn" in data:
+        out["head_rrn"] = validate_rrn(db, data["head_rrn"], "가구주주민번호")
+    if "qualifications" in data:
+        raw = data["qualifications"]
+        if raw is not None and not isinstance(raw, (list, str)):
+            raise HTTPException(422, "자격명은 목록이어야 합니다")
+        items = canonical_qualifications(split_qualifications(raw))
+        keep = set(current.qualifications or []) if current else set()   # 엑셀에서 들어온 목록 밖 값은 유지만 허용
+        bad = [q for q in items if q not in ALL_QUALIFICATIONS and q not in keep]
+        if bad:
+            raise HTTPException(422, f"자격명은 {ALL_QUALIFICATIONS} 중에서 골라야 합니다: {bad}")
+        out["qualifications"] = items
+    if "disability_type" in data:
+        out["disability_type"] = validate_choice(data["disability_type"], DISABILITY_TYPES, "장애유형",
+                                                 normalize_disability_type, current.disability_type if current else None)
+    if "disability_grade" in data:
+        out["disability_grade"] = validate_choice(data["disability_grade"], DISABILITY_GRADES, "장애정도",
+                                                  normalize_disability_grade, current.disability_grade if current else None)
+    if "household_size" in data:
+        raw = data["household_size"]
+        if raw in (None, ""):
+            out["household_size"] = None
+        else:
+            try:
+                n = int(raw)
+            except (TypeError, ValueError) as e:
+                raise HTTPException(422, "가구원수는 숫자여야 합니다") from e
+            if not 1 <= n <= 99:
+                raise HTTPException(422, "가구원수는 1~99 사이여야 합니다")
+            out["household_size"] = n
+    for k, limit in {**ROSTER_TEXT_LIMITS, "held_qualifications": 2000}.items():
+        if k in data:
+            v = str(data[k] or "").strip()
+            if len(v) > limit:
+                raise HTTPException(422, f"{k} 값이 너무 깁니다 (최대 {limit}자)")
+            out[k] = v
+    return out
 
 
 def validate_birth_date(bd: date | None) -> date | None:
@@ -95,11 +200,17 @@ def create_person_model(db: Session, body: PersonIn) -> Person:
     if body.protection_class not in names:
         raise HTTPException(422, f"보호구분은 {names} 중 하나")
     data = body.model_dump()
+    data.update(clean_roster_fields(db, data))
     data["gender"] = validate_gender(data.get("gender"))
-    bd = validate_birth_date(data.get("birth_date"))
+    rrn_bd, rrn_gender = parse_rrn(data["rrn"]) if data["rrn"] else (None, "")
+    data["gender"] = data["gender"] or rrn_gender
+    bd = validate_birth_date(data.get("birth_date") or rrn_bd)
+    data["birth_date"] = bd
     if bd is not None:
         data["birth_year"] = bd.year
+    quals = data.pop("qualifications", [])
     p = Person(**data)
+    roster_svc.apply_qualifications(db, p, quals)     # 자격분류·보호구분 자동 결정
     db.add(p)
     db.flush()
     return p

@@ -107,6 +107,141 @@ def parse_rrn(value) -> tuple[date | None, str]:
     return bd, gender
 
 
+def normalize_rrn(value) -> str:
+    """주민등록번호를 'YYMMDD-NNNNNNN' 으로 정규화. 13자리가 아니거나 마스킹(*)된 값이면 ''.
+
+    엑셀이 숫자로 저장해 앞자리 0 이 사라진 경우(예: 0308214123456 → 308214123456)도 복원한다.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    raw = str(value).strip()
+    if isinstance(value, int):
+        raw = raw.zfill(13)
+    digits = re.sub(r"[\s-]", "", raw)
+    if not re.fullmatch(r"\d{13}", digits):
+        return ""
+    return f"{digits[:6]}-{digits[6:]}"
+
+
+def mask_rrn(value) -> str:
+    """화면·로그용 마스킹: 900101-1234567 → 900101-1******. 형식이 다르면 앞 6자리 외 모두 가린다."""
+    if not value:
+        return ""
+    raw = str(value).strip()
+    norm = normalize_rrn(raw)
+    if norm:
+        return norm[:8] + "*" * 6
+    return raw[:6] + "*" * max(0, len(raw) - 6) if len(raw) > 6 else "*" * len(raw)
+
+
+# ---------------- 대상자 명부 코드값 ----------------
+# 자격분류(상위) → 자격명
+QUALIFICATIONS: dict[str, list[str]] = {
+    "수급자": ["기초생계급여", "기초의료급여", "기초주거급여", "기초교육급여"],
+    "차상위": ["모자가족", "부자가족", "조손가족", "차상위장애인", "차상위본인부담경감대상자", "차상위계층 확인"],
+}
+# 자격분류 → 기본 보호구분(카탈로그 기본값)
+QUALIFICATION_PROTECTION = {"수급자": "기초수급", "차상위": "차상위"}
+# 장애인복지법 시행령 별표1의 법정 장애유형(15종)
+DISABILITY_TYPES = [
+    "지체장애", "뇌병변장애", "시각장애", "청각장애", "언어장애", "지적장애", "자폐성장애", "정신장애",
+    "신장장애", "심장장애", "호흡기장애", "간장애", "안면장애", "장루·요루장애", "뇌전증장애",
+]
+DISABILITY_GRADES = ["심한장애", "심하지 않은 장애"]
+
+
+def _squash(v) -> str:
+    return re.sub(r"\s+", "", str(v or ""))
+
+
+def qualification_class(name) -> str:
+    """자격명 → 자격분류(수급자/차상위). 모르면 ''."""
+    n = _squash(name)
+    for cls, names in QUALIFICATIONS.items():
+        if any(_squash(x) == n for x in names):
+            return cls
+    return ""
+
+
+def normalize_qualification(value) -> str:
+    """공백 차이를 무시하고 표준 자격명으로 맞춘다. 목록에 없으면 원래 값(공백 정리)."""
+    raw = str(value or "").strip()
+    n = _squash(raw)
+    for names in QUALIFICATIONS.values():
+        for x in names:
+            if _squash(x) == n:
+                return x
+    return raw
+
+
+ALL_QUALIFICATIONS: list[str] = [q for qs in QUALIFICATIONS.values() for q in qs]
+# 자격분류 우선순위: 앞에 있을수록 높다(수급자 > 차상위). 둘 다 가지면 높은 쪽으로 정한다.
+QUALIFICATION_CLASS_ORDER = list(QUALIFICATIONS)
+# 한 칸에 여러 자격명을 적을 때 쓰는 구분자: 쉼표·슬래시·가운뎃점·세미콜론·줄바꿈
+_QUAL_SPLIT_RE = re.compile(r"[,，/／·ㆍ・;；\r\n]+")
+
+
+def split_qualifications(value) -> list[str]:
+    """'기초생계급여, 모자가족' / '기초생계급여/기초의료급여' / 줄바꿈 등 → 정규화된 자격명 목록(순서 유지, 중복 제거)."""
+    if value is None:
+        return []
+    items = value if isinstance(value, (list, tuple)) else _QUAL_SPLIT_RE.split(str(value))
+    out: list[str] = []
+    for it in items:
+        q = normalize_qualification(it)
+        if q and q not in out:
+            out.append(q)
+    return out
+
+
+def canonical_qualifications(items) -> list[str]:
+    """중복을 없애고 코드표 순서(수급자 → 차상위, 목록 밖 값은 맨 뒤 입력 순)로 정렬한다. 비교·저장용."""
+    uniq = split_qualifications(list(items or []))
+    known = [q for q in ALL_QUALIFICATIONS if q in uniq]
+    return known + [q for q in uniq if q not in ALL_QUALIFICATIONS]
+
+
+def classify_qualifications(items) -> str:
+    """자격명 목록 → 자격분류. 수급자 항목이 하나라도 있으면 수급자, 아니면 차상위, 둘 다 없으면 ''."""
+    classes = {qualification_class(q) for q in items or []}
+    return next((c for c in QUALIFICATION_CLASS_ORDER if c in classes), "")
+
+
+def join_qualifications(items) -> str:
+    return ", ".join(items or [])
+
+
+def normalize_disability_type(value) -> str:
+    """'지체' / '지체장애' / '장루요루' → 표준 장애유형. 목록에 없으면 원래 값."""
+    raw = str(value or "").strip()
+    n = _squash(raw).replace("·", "").replace("/", "").replace("ㆍ", "")
+    if not n:
+        return ""
+    for t in DISABILITY_TYPES:
+        key = t.replace("·", "")
+        if n in (key, key.removesuffix("장애")):
+            return t
+    return raw
+
+
+def normalize_disability_grade(value) -> str:
+    """'심한' / '심하지않은장애' / 구 등급(1~3급 → 심한장애, 4~6급 → 심하지 않은 장애) 정규화."""
+    raw = str(value or "").strip()
+    n = _squash(raw)
+    if not n:
+        return ""
+    if n.startswith("심하지않"):
+        return "심하지 않은 장애"
+    if n.startswith("심한"):
+        return "심한장애"
+    m = re.fullmatch(r"([1-6])(급)?", n)
+    if m:
+        return "심한장애" if int(m[1]) <= 3 else "심하지 않은 장애"
+    return raw
+
+
 VULNERABILITY_TAGS = ["독거", "고령", "장애", "아동", "한부모", "질병", "실직", "긴급위기"]
 
 _TYPE_ALIASES = {

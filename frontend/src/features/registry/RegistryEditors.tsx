@@ -4,7 +4,8 @@ import { resourceCode } from '../../design/tokens'
 import { CategorySelect, useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
 import type { CodeTable, PersonItem, ResourceCardData } from '../../types'
-import { PersonFields, type PersonFormValues } from '../../components/PersonFields'
+import { PersonFields, RosterFields, type PersonFormValues } from '../../components/PersonFields'
+import { protectionForQualification, rosterBody, rosterFormFrom, type RosterFormValues } from '../../lib/roster'
 import { ColorPicker, Field, Modal } from '../../components/ui'
 
 export function PersonEditor({ p, onClose, onSaved }: { p: Partial<PersonItem>; onClose: () => void; onSaved: () => void }) {
@@ -14,8 +15,16 @@ export function PersonEditor({ p, onClose, onSaved }: { p: Partial<PersonItem>; 
     name: p.name ?? '', gender: p.gender ?? '', protection_class: p.protection_class ?? '일반',
     district: p.district ?? '', birth_date: p.birth_date ?? '', household_note: p.household_note ?? '', phone: p.phone ?? '',
   })
+  const [r, setR] = useState<RosterFormValues>(() => rosterFormFrom(p))
+  const onRoster = (patch: Partial<RosterFormValues>) => {
+    setR(s => ({ ...s, ...patch }))
+    if (patch.qualifications !== undefined) {   // 자격분류에 맞춰 보호구분을 따라 바꾼다(수급자 → 기초수급, 차상위 → 차상위)
+      const prot = protectionForQualification(patch.qualifications, protectionClasses, codes?.qualifications)
+      if (prot) setF(s => ({ ...s, protection_class: prot }))
+    }
+  }
   const save = async () => {
-    const body = { ...f, birth_date: f.birth_date || null }
+    const body = { ...f, birth_date: f.birth_date || null, ...rosterBody(r) }
     try {
       p.id ? await api.patch(`/api/persons/${p.id}`, body) : await api.post('/api/persons', body)
       ui.toast('ok', '저장했습니다')
@@ -24,10 +33,19 @@ export function PersonEditor({ p, onClose, onSaved }: { p: Partial<PersonItem>; 
     } catch (e: any) { ui.toast('error', e.message) }
   }
   return (
-    <Modal title={p.id ? '대상자 수정' : '대상자 추가'} onClose={onClose}>
+    <Modal title={p.id ? '대상자 수정' : '대상자 추가'} wide="xl" onClose={onClose}>
       <div className="space-y-3">
-        <PersonFields value={f} onChange={patch => setF(s => ({ ...s, ...patch }))}
-          protectionClasses={protectionClasses} districts={codes?.districts ?? []} />
+        <div className="grid gap-4 md:grid-cols-2">
+          <section>
+            <h4 className="mb-2 text-sm font-bold">기본 정보 (가구원)</h4>
+            <PersonFields value={f} onChange={patch => setF(s => ({ ...s, ...patch }))}
+              protectionClasses={protectionClasses} districts={codes?.districts ?? []} nameHint="가구원성명" />
+          </section>
+          <section>
+            <h4 className="mb-2 text-sm font-bold">자격·가구·장애</h4>
+            <RosterFields value={r} onChange={onRoster} codes={codes} rrnMasked={p.rrn_masked} headRrnMasked={p.head_rrn_masked} />
+          </section>
+        </div>
         <div className="flex justify-end gap-2">
           <button className="btn" onClick={onClose}>취소</button>
           <button className="btn btn-primary" disabled={!f.name.trim()} onClick={save}>저장</button>

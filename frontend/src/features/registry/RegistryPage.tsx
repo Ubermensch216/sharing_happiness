@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs } from '../../api'
 import { STATUS_LABEL } from '../../design/tokens'
+import { rosterCodes } from '../../lib/roster'
 import { useTypeMeta } from '../../lib/useCodes'
 import { useUi, type RegistryTab } from '../../store'
 import type { Page, PersonItem, ResourceCardData } from '../../types'
@@ -15,7 +16,7 @@ type ListTab = Exclude<RegistryTab, 'import'>
 const TABS: [ListTab, LucideIcon, string][] = [['requests', ClipboardPen, '요청'], ['resources', Package, '자원'], ['persons', Users, '대상자'], ['allocations', Truck, '배부 현황']]
 const REQUEST_STATUS = ['open', 'matched', 'fulfilled', 'closed']
 const ALLOCATION_STATUS = ['draft', 'confirmed', 'delivered', 'cancelled']
-const SEARCH_HINT: Record<ListTab, string> = { persons: '이름 검색', requests: '이름·요청 내용 검색', resources: '자원 ID·자원명·기탁자 검색', allocations: '이름·자원 검색' }
+const SEARCH_HINT: Record<ListTab, string> = { persons: '이름·연락처·가구주·주소·생년월일 6자리 검색', requests: '이름·요청 내용 검색', resources: '자원 ID·자원명·기탁자 검색', allocations: '이름·자원 검색' }
 
 function useCount(kind: ListTab) {
   return useQuery({ queryKey: ['manage', 'count', kind], queryFn: () => api.get<Page<unknown>>(`/api/${kind}${qs({ page: 1, size: 1 })}`) }).data?.total
@@ -31,6 +32,9 @@ export default function RegistryPage() {
   const [monthFilter, setMonthFilter] = useState(() => ui.registryFilter?.month ?? '')
   const [typeFilter, setTypeFilter] = useState<string>(() => ui.registryFilter?.type ?? '')
   const [genderFilter, setGenderFilter] = useState('')
+  const [rosterFilter, setRosterFilter] = useState('')
+  const [classFilter, setClassFilter] = useState('')
+  const droppedCount = useQuery({ queryKey: ['manage', 'count', 'dropped'], queryFn: () => api.get<Page<unknown>>(`/api/persons${qs({ roster: 'dropped', page: 1, size: 1 })}`) }).data?.total
   const [onlyFree, setOnlyFree] = useState(() => !!ui.registryFilter?.onlyFree)
   const [sort, setSort] = useState(''); const [order, setOrder] = useState<'asc' | 'desc'>('asc')
   const [editPerson, setEditPerson] = useState<Partial<PersonItem> | null>(null)
@@ -56,25 +60,27 @@ export default function RegistryPage() {
     month: tab === 'requests' || tab === 'allocations' ? monthFilter : '',
     type: tab === 'requests' || tab === 'resources' || tab === 'allocations' ? typeFilter : '',
     gender: tab === 'persons' ? genderFilter : '',
+    roster: tab === 'persons' ? rosterFilter : '',
+    qualification_class: tab === 'persons' ? classFilter : '',
     only_free: tab === 'resources' && onlyFree ? 'true' : '',
     sort, order, page, size,
   })}`
   const list = useQuery({
-    queryKey: ['manage', tab, q, status, monthFilter, typeFilter, genderFilter, onlyFree, sort, order, page],
+    queryKey: ['manage', tab, q, status, monthFilter, typeFilter, genderFilter, rosterFilter, classFilter, onlyFree, sort, order, page],
     enabled: isList, queryFn: () => api.get<Page<any>>(url),
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === tab ? prev : undefined),
   })
   const reload = () => { qc.invalidateQueries({ queryKey: ['manage'] }); qc.invalidateQueries({ queryKey: ['board'] }) }
   const items = list.data?.items ?? []
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); ui.toast('ok', ok); reload() } catch (e: any) { ui.toast('error', e.message) } }
-  const clearFilters = () => { setQ(''); setStatus(''); setMonthFilter(''); setTypeFilter(''); setGenderFilter(''); setOnlyFree(false); setPage(1) }
+  const clearFilters = () => { setQ(''); setStatus(''); setMonthFilter(''); setTypeFilter(''); setGenderFilter(''); setRosterFilter(''); setClassFilter(''); setOnlyFree(false); setPage(1) }
   const switchTab = (t: RegistryTab) => { ui.set({ registryTab: t }); clearFilters(); setSort(''); setOrder('asc') }
   const toggleSort = (key: string) => {
     if (sort === key) setOrder(o => (o === 'asc' ? 'desc' : 'asc'))
     else { setSort(key); setOrder('asc') }
     setPage(1)
   }
-  const filtering = !!q || !!status || !!monthFilter || !!typeFilter || !!genderFilter || onlyFree
+  const filtering = !!q || !!status || !!monthFilter || !!typeFilter || !!genderFilter || !!rosterFilter || !!classFilter || onlyFree
 
   const emptyBox = (noun: string, cta?: { label: string; onClick: () => void }) => (
     <Empty>
@@ -119,6 +125,20 @@ export default function RegistryPage() {
               <select className="input" aria-label="성별" value={genderFilter} onChange={e => { setGenderFilter(e.target.value); setPage(1) }}>
                 <option value="">전체 성별</option>
                 {(codes?.genders ?? ['남', '여']).map(g => <option key={g} value={g}>{g}</option>)}
+              </select>
+            )}
+            {tab === 'persons' && (
+              <select className="input" aria-label="명단 상태" value={rosterFilter} onChange={e => { setRosterFilter(e.target.value); setPage(1) }}>
+                <option value="">전체 명단</option>
+                <option value="active">지원 대상</option>
+                <option value="dropped">명단 제외{droppedCount ? ` (${droppedCount})` : ''}</option>
+              </select>
+            )}
+            {tab === 'persons' && (
+              <select className="input" aria-label="자격분류" value={classFilter} onChange={e => { setClassFilter(e.target.value); setPage(1) }}>
+                <option value="">전체 자격분류</option>
+                {Object.keys(rosterCodes(codes).qualifications).map(c => <option key={c} value={c}>{c}</option>)}
+                <option value="none">자격 없음</option>
               </select>
             )}
             {(tab === 'requests' || tab === 'allocations') && (

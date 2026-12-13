@@ -5,8 +5,9 @@ import { ALLOCATION_STATUS_LABEL } from '../../design/tokens'
 import { useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
 import type { PersonSummary } from '../../types'
-import { PersonFields, type PersonFormValues } from '../../components/PersonFields'
-import { ProtChip, TypeChip, calcAge } from '../../components/ui'
+import { PersonFields, RosterFields, type PersonFormValues } from '../../components/PersonFields'
+import { protectionForQualification, rosterBody, rosterFormFrom, type RosterFormValues } from '../../lib/roster'
+import { ProtChip, QualChips, TypeChip, calcAge } from '../../components/ui'
 import { Check, Clock, History, Icon, Pencil, Phone, TriangleAlert, UserCheck, X } from '../../components/icons'
 
 export function PersonSummaryCard({ personId, summary, loading, activeRequestId, onSelectExistingRequest, onChangePerson }: {
@@ -23,6 +24,7 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
   const [editForm, setEditForm] = useState<PersonFormValues>({
     name: '', gender: '', protection_class: '일반', district: '', birth_date: '', phone: '', household_note: '',
   })
+  const [rosterForm, setRosterForm] = useState<RosterFormValues>(() => rosterFormFrom({}))
   const [savingEdit, setSavingEdit] = useState(false)
 
   useEffect(() => { setEditing(false) }, [personId])
@@ -34,7 +36,26 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
       name: p.name, gender: p.gender ?? '', protection_class: p.protection_class,
       district: p.district, birth_date: p.birth_date ?? '', phone: p.phone ?? '', household_note: p.household_note ?? '',
     })
+    setRosterForm(rosterFormFrom(p))
     setEditing(true)
+  }
+  const onRoster = (patch: Partial<RosterFormValues>) => {
+    setRosterForm(s => ({ ...s, ...patch }))
+    if (patch.qualifications !== undefined) {
+      const prot = protectionForQualification(patch.qualifications, protectionClasses, codes?.qualifications)
+      if (prot) setEditForm(s => ({ ...s, protection_class: prot }))
+    }
+  }
+
+  const restore = async () => {
+    try {
+      await api.post(`/api/persons/${personId}/restore`)
+      ui.toast('ok', '복원했습니다. 다시 자원 연계 대상입니다')
+      qc.invalidateQueries({ queryKey: ['person-summary', personId] })
+      qc.invalidateQueries({ queryKey: ['match-preview'] })
+      qc.invalidateQueries({ queryKey: ['manage'] })
+      qc.invalidateQueries({ queryKey: ['board'] })
+    } catch (e: any) { ui.toast('error', e.message) }
   }
 
   const saveInlineEdit = async () => {
@@ -45,6 +66,7 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
         name: editForm.name.trim(), gender: editForm.gender, protection_class: editForm.protection_class,
         district: editForm.district.trim(), birth_date: editForm.birth_date || null,
         phone: editForm.phone.trim(), household_note: editForm.household_note.trim(),
+        ...rosterBody(rosterForm),
       })
       ui.toast('ok', '대상자 정보를 수정했습니다')
       setEditing(false)
@@ -69,6 +91,7 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
                   <span className="text-base font-extrabold">{summary.person.name}</span>
                   {summary.person.gender && <span className="chip">{summary.person.gender}</span>}
                   <ProtChip value={summary.person.protection_class} />
+                  <QualChips items={summary.person.qualifications} cls={summary.person.qualification_class} />
                   {(() => {
                     const age = calcAge(summary.person.birth_date)
                     return age !== null ? <span className="chip">만 {age}세</span>
@@ -89,6 +112,16 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
               </div>
             </div>
 
+            {summary.person.roster_status === 'dropped' && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold"
+                style={{ background: 'var(--accent-soft)', color: 'var(--warn)' }}>
+                <span><Icon as={TriangleAlert} size={13} /> 명단 제외된 대상자입니다 — 자원 연계(매칭·추천)에서 빠져 있습니다.
+                  {summary.person.dropped_reason && <> 사유: {summary.person.dropped_reason}</>}</span>
+                <button type="button" className="btn btn-sm !min-h-8 !px-2 text-xs" onClick={restore}>복원</button>
+              </div>
+            )}
+            {!editing && <RosterInfo summary={summary} />}
+
             {summary.person.household_note && !editing && (
               <p className="rounded-lg px-2.5 py-1.5 text-xs leading-relaxed" style={{ background: 'var(--surface)', color: 'var(--text)' }}>
                 <b>가구 메모:</b> {summary.person.household_note}
@@ -99,6 +132,13 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
               <div className="space-y-2 rounded-xl p-3" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
                 <PersonFields value={editForm} onChange={patch => setEditForm(s => ({ ...s, ...patch }))}
                   protectionClasses={protectionClasses} districts={codes?.districts ?? []} />
+                <details className="rounded-lg px-2 py-1.5" style={{ border: '1px solid var(--line)' }}>
+                  <summary className="cursor-pointer text-sm font-semibold">자격·가구·장애 정보</summary>
+                  <div className="mt-2">
+                    <RosterFields value={rosterForm} onChange={onRoster} codes={codes}
+                      rrnMasked={summary.person.rrn_masked} headRrnMasked={summary.person.head_rrn_masked} />
+                  </div>
+                </details>
                 <div className="flex justify-end gap-1.5">
                   <button type="button" className="btn btn-sm" onClick={() => setEditing(false)}>취소</button>
                   <button type="button" className="btn btn-sm btn-primary" disabled={savingEdit || !editForm.name.trim()} onClick={saveInlineEdit}>
@@ -209,6 +249,44 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
             ))}
           </ul>
         </details>
+      )}
+    </div>
+  )
+}
+
+/** 대상자 명부 정보(읽기 전용). 주민등록번호는 서버가 가린 값만 보여 준다. */
+function RosterInfo({ summary }: { summary: PersonSummary }) {
+  const p = summary.person
+  const rows: [string, string][] = [
+    ['주민등록번호', p.rrn_masked ?? ''],
+    ['자격분류', p.qualification_class ?? ''],
+    ['자격명', (p.qualifications ?? []).join(', ')],
+    ['가구주', p.head_name ? `${p.head_name}${p.relation_to_head ? ` · 관계 ${p.relation_to_head}` : ''}` : ''],
+    ['가구원수', p.household_size ? `${p.household_size}명` : ''],
+    ['장애', p.disability_type ? `${p.disability_type}${p.disability_grade ? ` · ${p.disability_grade}` : ''}` : ''],
+    ['의료급여', p.medical_aid ?? ''],
+    ['모바일', p.mobile ?? ''],
+    ['주소', p.address ?? ''],
+    ['보유자격', p.held_qualifications ?? ''],
+  ]
+  const shown = rows.filter(([, v]) => v)
+  const members = (summary.household ?? []).filter(m => !m.is_self)
+  if (!shown.length && !members.length) return null
+  return (
+    <div className="rounded-lg px-2.5 py-2 text-xs" style={{ background: 'var(--surface)' }}>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+        {shown.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="font-semibold" style={{ color: 'var(--muted)' }}>{k}</dt>
+            <dd className={k === '주민등록번호' ? 'font-mono' : ''}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {members.length > 0 && (
+        <p className="mt-1.5">
+          <b>같은 가구:</b>{' '}
+          {members.map(m => `${m.name}${m.relation_to_head ? `(${m.relation_to_head})` : ''}`).join(', ')}
+        </p>
       )}
     </div>
   )

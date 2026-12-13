@@ -29,11 +29,12 @@ async def _read_upload(file: UploadFile) -> bytes:
 
 
 @router.post("/preview")
-async def preview_excel(file: UploadFile = File(...), kind: str | None = Form(None)):
-    """가져오기 전 미리보기. 알려진 헤더는 기존 매핑표로 처리하고, 모르는 헤더만 AI가 필드를 추천한다(사용자가 확인)."""
+async def preview_excel(file: UploadFile = File(...), kind: str | None = Form(None), db: Session = Depends(get_db)):
+    """가져오기 전 미리보기. 알려진 헤더는 기존 매핑표로 처리하고, 모르는 헤더만 AI가 필드를 추천한다(사용자가 확인).
+    대상자 명부는 현재 대상자와 비교한 결과(diff: 추가·변경·복원·없어짐)를 함께 돌려준다(DB 는 바꾸지 않음)."""
     data = await _read_upload(file)
     try:
-        pv = excel_import.preview_file(data, kind or None)
+        pv = excel_import.preview_file(data, kind or None, db)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     except Exception as e:  # noqa: BLE001
@@ -52,7 +53,10 @@ async def preview_excel(file: UploadFile = File(...), kind: str | None = Form(No
 
 @router.post("/import")
 async def import_excel(request: HttpRequest, file: UploadFile = File(...), kind: str | None = Form(None),
-                       mapping: str | None = Form(None), db: Session = Depends(get_db)):
+                       mapping: str | None = Form(None), drop_scope: str = Form("none"),
+                       expected_missing: int | None = Form(None), db: Session = Depends(get_db)):
+    """drop_scope(대상자 명부 전용): none=없어진 대상자는 알리기만 | districts=파일에 있는 관리행정동 소속만 명단 제외 |
+    all=모두 명단 제외. none 이 아니면 미리보기에서 본 인원(expected_missing)이 일치해야 적용된다."""
     data = await _read_upload(file)
     try:
         extra = json.loads(mapping) if mapping else None
@@ -62,14 +66,21 @@ async def import_excel(request: HttpRequest, file: UploadFile = File(...), kind:
         raise HTTPException(422, f"mapping 형식 오류: {e}") from e
     backup.make_backup(reason="before-import")          # 가져오기 전 안전 백업
     try:
-        result = excel_import.import_file(db, data, kind or None, extra)
+        result = excel_import.import_file(db, data, kind or None, extra, drop_scope=drop_scope,
+                                          expected_missing=expected_missing)
+    except excel_import.RosterConfirmError as e:
+        db.rollback()
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:
         db.rollback()
         raise HTTPException(422, str(e)) from e
     except Exception as e:  # noqa: BLE001  손상된 파일 등
         db.rollback()
         raise HTTPException(422, f"엑셀을 읽을 수 없습니다: {e}") from e
-    audit.log(db, "import", "excel", None, after={k: v for k, v in result.items() if k != "unmapped_headers"}, actor=actor(request))
+    # 감사 로그에는 건수만 남긴다(행별 오류·경고 목록은 응답으로만 돌려준다)
+    audit.log(db, "import", "excel", None, after={k: v for k, v in result.items()
+                                                  if isinstance(v, (int, str)) or k == "applied_mapping"},
+              actor=actor(request))
     db.commit()
     queue = getattr(request.app.state, "ai_queue", None)
     queued = queue.enqueue_pending() if queue else 0

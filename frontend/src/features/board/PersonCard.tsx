@@ -2,7 +2,7 @@ import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { glow, VIOLATION_LABEL } from '../../design/tokens'
 import { useTypeMeta } from '../../lib/useCodes'
 import type { AllocationData, Candidate, PersonCardData } from '../../types'
-import { ProtChip, TypeChip } from '../../components/ui'
+import { ProtChip, QualChips, TypeChip } from '../../components/ui'
 import { Icon, TypeIcon, ChipView, Sparkles, TriangleAlert, Check, Clock, Lock } from '../../components/icons'
 
 /** 배정 불가 표시(자물쇠). 스크린리더에는 글자로 알린다. */
@@ -67,6 +67,7 @@ export function PersonCard({ p, cand, dragging, onFocus, stickers, accepted, onS
             title={cand.violations.map(v => v.message).join(' / ')}>{eligible ? `${Math.round(cand.score)}점` : <Locked />}</span>
         )}
       </div>
+      {!!p.qualifications?.length && <div className="mt-1.5"><QualChips items={p.qualifications} cls={p.qualification_class} /></div>}
       <div className="mt-2 flex flex-wrap items-center gap-1">
         <TypeChip type={p.type} />
         {p.ai_needs.filter(n => n.type !== p.type).map((n, i) => <TypeChip key={i} type={n.type} />)}

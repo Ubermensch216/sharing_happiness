@@ -7,7 +7,7 @@ from datetime import date
 
 from ..db.models import Request, Resource
 from ..services.settings import cooldown_for
-from .context import MatchContext, add_months, months_between
+from .context import MatchContext, add_months, is_dropped, months_between
 
 
 @dataclass
@@ -59,6 +59,8 @@ def check(ctx: MatchContext, req: Request, res: Resource) -> list[Violation]:
     st = ctx.settings
     pid = req.person_id
 
+    if is_dropped(ctx.persons.get(pid)):
+        v.append(Violation("PERSON_DROPPED", "명단 제외된 대상자입니다(자원 연계 제외). 대상자 관리에서 복원하세요", overridable=False))
     if req.status not in ("open", "matched"):
         v.append(Violation("REQUEST_CLOSED", "이미 처리된 요청입니다", overridable=False))
     if ctx.draft_by_request.get(req.id):

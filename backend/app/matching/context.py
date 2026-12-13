@@ -12,10 +12,15 @@ from sqlalchemy.orm import Session
 from .. import config
 from ..ai.vectors import Vector, from_blob
 from ..db.models import Allocation, Donor, Person, Request, Resource
+from ..services.roster import ROSTER_DROPPED
 from ..services.settings import get_settings
 
 ACTIVE = ("draft", "confirmed", "delivered")
 DONE = ("confirmed", "delivered")
+
+
+def is_dropped(p: Person | None) -> bool:
+    return p is not None and p.roster_status == ROSTER_DROPPED
 
 
 def months_between(d1: date, d2: date) -> int:
@@ -79,7 +84,9 @@ class MatchContext:
         settings = settings or get_settings(s)
         exclude_alloc_ids = exclude_alloc_ids or set()
         persons = {p.id: p for p in s.scalars(select(Person))}
-        requests = {r.id: r for r in s.scalars(select(Request).where(Request.status.in_(("open", "matched"))))}
+        # 명단 제외 대상자의 요청은 자원 연계(보드·자동 배치·후보·대시보드)에서 뺀다. 요청 자체는 그대로 보존.
+        requests = {r.id: r for r in s.scalars(select(Request).where(Request.status.in_(("open", "matched"))))
+                    if not is_dropped(persons.get(r.person_id))}
         resources = {r.id: r for r in s.scalars(select(Resource))}
         donors = {d.id: d for d in s.scalars(select(Donor))}
         ctx = cls(month=month, today=today, settings=settings, persons=persons, requests=requests,

@@ -16,6 +16,7 @@ export interface PersonCardData {
   type: TypeCode; type_icon: string; category: string | null; detail: string; wait_days: number; status: string
   ai_status: string; ai_urgency: number | null; ai_tags: string[]; ai_summary: string; ai_needs: { type: TypeCode; category: string; item: string }[]
   review_reason: string; draft_ids: number[]
+  qualifications?: string[]; qualification_class?: string
 }
 
 export interface AllocationData {
@@ -47,6 +48,10 @@ export interface CodeTable {
   districts: string[]
   genders?: string[]
   vulnerability_tags: string[]
+  /** 자격분류(수급자/차상위) → 자격명 */
+  qualifications?: Record<string, string[]>
+  disability_types?: string[]
+  disability_grades?: string[]
 }
 
 export interface Settings {
@@ -69,6 +74,18 @@ export interface Page<T> { total: number; page: number; size: number; items: T[]
 export interface PersonItem {
   id: number; name: string; gender: string; protection_class: string; district: string
   birth_year: number | null; birth_date: string | null; phone: string; household_note: string; history_only: boolean
+  /** 대상자 명부 항목. 주민등록번호는 서버가 뒷자리를 가린 값만 준다. */
+  rrn_masked?: string; has_rrn?: boolean
+  /** qualification 은 ', ' 로 이은 표시용 문자열, qualifications 가 원본 목록. qualification_class 는 서버가 자동 결정 */
+  qualification?: string; qualifications?: string[]; qualification_class?: string; household_size?: number | null
+  head_name?: string; head_rrn_masked?: string; relation_to_head?: string; address?: string; medical_aid?: string
+  disability_type?: string; disability_grade?: string; mobile?: string; held_qualifications?: string
+  /** '' = 지원 대상, 'dropped' = 명단 제외(자원 연계 제외) */
+  roster_status?: string; dropped_at?: string | null; dropped_reason?: string
+}
+
+export interface HouseholdMember {
+  id: number; name: string; relation_to_head: string; gender: string; birth_date: string | null; is_self: boolean
 }
 
 export interface PersonCooldown {
@@ -77,6 +94,7 @@ export interface PersonCooldown {
 
 export interface PersonSummary {
   person: PersonItem
+  household?: HouseholdMember[]
   month: string
   month_count: number
   max_monthly_allocations: number
