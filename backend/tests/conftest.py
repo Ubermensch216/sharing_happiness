@@ -22,6 +22,7 @@ EXCEL = {
     "resources": DATA / "resources_test_data.xlsx",
     "allocations": DATA / "allocations_test_data.xlsx",
 }
+ROSTER = DATA / "roster_test_data.xlsx"     # 가구 단위 명부(가구주·가구원). 기본 fixture 에는 넣지 않는다
 TODAY = date(2026, 11, 19)
 
 

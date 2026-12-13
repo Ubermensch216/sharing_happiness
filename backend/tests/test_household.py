@@ -8,13 +8,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from app.db.models import Person, Request
+from app.db.models import Allocation, Person, Request
 from app.db.session import init_db, make_engine
 from app.main import create_app
 from app.matching import eligibility as el
 from app.matching.context import MatchContext
 from app.services import roster as roster_svc
 from tests import factories as f
+from tests.conftest import EXCEL, ROSTER
 from tests.test_roster import KIM, KIM_WIFE, PARK, xlsx
 
 
@@ -126,3 +127,24 @@ def test_member_request_is_blocked_in_matching(session):
     ctx = MatchContext.build(session, with_vectors=False)
     v = {x.code: x for x in el.check(ctx, req, res)}
     assert "PERSON_MEMBER" in v and not v["PERSON_MEMBER"].overridable
+
+
+def test_full_test_data_with_roster_attributes_member_records_to_heads(session):
+    """data/ 의 명부까지 4종을 모두 가져오면 대상자는 가구주뿐이고, 가구원 앞 요청·배부는 가구주 몫이 된다."""
+    from app.io.excel_import import import_all
+
+    out = import_all(session, {"roster": ROSTER, **EXCEL})
+    session.commit()
+    assert out["results"]["roster"]["added"] == 258
+    persons = list(session.scalars(select(Person)))
+    heads = [p for p in persons if not roster_svc.is_member(p)]
+    assert len(heads) == 114 and not any(p.history_only for p in persons)     # 배부 이력의 사람도 모두 명부에 있다
+    reqs = list(session.scalars(select(Request)))
+    assert len(reqs) == 120
+    by_id = {p.id: p for p in persons}
+    assert all(not roster_svc.is_member(by_id[r.person_id]) for r in reqs)   # 요청은 모두 가구주 앞
+    from_members = [r for r in reqs if r.member_id]
+    assert len(from_members) == 12
+    assert all(by_id[r.member_id].head_rrn == by_id[r.person_id].rrn for r in from_members)
+    allocs = list(session.scalars(select(Allocation)))
+    assert len(allocs) == 80 and all(not roster_svc.is_member(by_id[a.person_id]) for a in allocs)

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  테스트 데이터(대상자 120 / 자원 40 / 배부 80)를 현재 DB 에 가져옵니다. (load_demo_data.bat 이 실행)
+  테스트 데이터(명부 114가구 258명 / 요청 120 / 자원 40 / 배부 80)를 현재 DB 에 가져옵니다. (load_demo_data.bat 이 실행)
 #>
 [CmdletBinding()]
 param()
@@ -14,7 +14,7 @@ if (-not (Test-BackendReady)) {
     if (-not (Test-BackendReady)) { Write-Fail '실행 환경이 준비되지 않았습니다. setup.bat 을 실행하세요.'; exit 1 }
 }
 
-$files = @('beneficiaries_test_data.xlsx', 'resources_test_data.xlsx', 'allocations_test_data.xlsx') |
+$files = @('roster_test_data.xlsx', 'beneficiaries_test_data.xlsx', 'resources_test_data.xlsx', 'allocations_test_data.xlsx') |
     ForEach-Object { Join-Path $Root "data\$_" }
 # 정상 xlsx 는 ZIP(PK) 로 시작한다. 없거나 문서보안(DRM)이 걸린 파일은 건너뛰고 알려 준다.
 $usable = @()
@@ -29,7 +29,7 @@ foreach ($f in $files) {
 if ($usable.Count -eq 0) { Write-Fail '가져올 수 있는 테스트 데이터 파일이 없습니다.'; exit 1 }
 $files = $usable
 
-Write-Host '테스트 데이터(대상자 120 / 자원 40 / 배부 80)를 현재 DB 에 가져옵니다.'
+Write-Host '테스트 데이터(명부 114가구 258명 / 요청 120 / 자원 40 / 배부 80)를 현재 DB 에 가져옵니다.'
 Write-Host '이미 데이터가 있어도 같은 행은 중복되지 않습니다. 가져오기 전에 자동으로 백업합니다.'
 Write-Host ''
 

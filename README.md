@@ -84,7 +84,7 @@ ollama pull bge-m3
 |---|---|---|
 | **이 PC에서만 쓰기** | `start.bat` | `http://127.0.0.1:8000` (서버가 준비되면 3~10초 안에 브라우저가 자동으로 열림) |
 | **같은 사무실 PC와 함께 쓰기** | `start_lan.bat` | 같은 사내망 PC에서 `http://<이 PC의 IP>:8000` 으로 접속 |
-| **테스트 데이터로 둘러보기** | `load_demo_data.bat` | 대상자 120명 · 자원 40건 · 배부 80건 샘플을 넣음(중복 없음, 넣기 전 자동 백업) |
+| **테스트 데이터로 둘러보기** | `load_demo_data.bat` | 명부 114가구(258명) · 요청 120건 · 자원 40건 · 배부 80건 샘플을 넣음(중복 없음, 넣기 전 자동 백업) |
 | **서비스 끄기** | 실행 중인 검은 창 닫기 또는 `Ctrl+C` | 업데이트한 뒤에는 기존 창을 꼭 닫고 `start.bat` 을 다시 실행 |
 
 > **LAN 공유(`start_lan.bat`) 보안 주의**  
@@ -241,7 +241,7 @@ frontend/src/
 scripts/      setup.ps1(설치·복구) · start.ps1(실행, -Lan) · load_demo_data.ps1 · common.ps1(공용 함수)
               ※ 루트의 *.bat 은 이 스크립트를 부르는 ASCII 전용 실행 파일(CRLF). .ps1 은 UTF-8(BOM) 으로 저장
 docs/         USER_GUIDE.md · BUILD_PLAN.md · IMPLEMENTATION_PLAN.md · screenshots/
-data/         테스트 엑셀 3종 (대상자 120 · 자원 40 · 배부 80)
+data/         테스트 엑셀 4종 (명부 114가구 258명 · 요청 120 · 자원 40 · 배부 80), scripts/make_test_data.py 로 다시 생성
 ```
 
 ### 개발 및 테스트 명령

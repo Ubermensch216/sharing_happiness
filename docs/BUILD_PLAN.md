@@ -22,7 +22,7 @@ AI는 ① 등록 시 요청·자원을 미리 *이해*해 두고 ② 버튼 한 
 |---|---|
 | 형태 | 단일 HTML 파일(약 4,600줄), 브라우저 단독 실행 |
 | 저장소 | IndexedDB `welfare_link` (beneficiaries / resources / allocations / donors / settings / audit) — PC·브라우저별로 데이터가 갇힘 |
-| 입출력 | SheetJS로 Excel 가져오기/내보내기 (`data/*_test_data.xlsx`: 대상자 120건, 자원 40건, 배부 80건) |
+| 입출력 | SheetJS로 Excel 가져오기/내보내기 (`data/*_test_data.xlsx`: 명부 114가구 258명, 요청 120건, 자원 40건, 배부 80건) |
 | 화면 | 대시보드 · 대상자 관리 · 자원 관리 · 배부 현황 · 자원 연계(5개 탭) |
 | 매칭 방식 | 자원 1개 선택 → "추천 계산" → 표에서 체크박스 선택 → "배정 확정" |
 | 코드 체계 | 유형 6종(MF 식사식품, HS 주거, CS 현금/상품권, ES 생필품, MD 의료, OS 기타서비스) + 유형별 세부분류(`MF_RICE` 등 29종) |
