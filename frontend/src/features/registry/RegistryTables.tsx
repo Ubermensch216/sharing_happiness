@@ -56,7 +56,7 @@ export function PersonsTable({ items, onRequest, onEdit, ...c }: CommonProps & {
     <Table {...c} cols={[
       { label: '이름', sort: 'name' }, '주민등록번호', { label: '성별', sort: 'gender' }, { label: '생년월일', sort: 'birth_date' },
       { label: '보호구분·자격분류·자격명', sort: 'qualification_class' }, { label: '관리행정동', sort: 'district' },
-      { label: '가구주(관계)', sort: 'head_name' }, { label: '가구원수', sort: 'household_size' },
+      '가구원(관계)', { label: '가구원수', sort: 'household_size' },
       { label: '장애', sort: 'disability_type' }, { label: '연락처', sort: 'mobile' }, { label: '메모', sort: 'household_note' }, '',
     ]}>
       {items.map(p => {
@@ -76,7 +76,15 @@ export function PersonsTable({ items, onRequest, onEdit, ...c }: CommonProps & {
             </td>
             <td className="min-w-48"><span className="flex flex-wrap items-center gap-1"><ProtChip value={p.protection_class} /><QualChips items={p.qualifications} cls={p.qualification_class} /></span></td>
             <td>{p.district}</td>
-            <td className="whitespace-nowrap">{p.head_name ? <>{p.head_name}{p.relation_to_head && <span className="ml-1 text-xs" style={{ color: 'var(--muted)' }}>({p.relation_to_head})</span>}</> : dash}</td>
+            <td className="min-w-32">{p.is_member
+              ? <span title="가구원은 대상자가 아닙니다">가구주 {p.head_name || '-'}<span className="ml-1 text-xs" style={{ color: 'var(--muted)' }}>({p.relation_to_head})</span></span>
+              : p.members?.length
+                ? <span className="flex flex-wrap gap-x-2 gap-y-0.5">{p.members.map(m => (
+                    <span key={m.id} className="whitespace-nowrap" style={m.roster_status === 'dropped' ? { opacity: 0.6 } : undefined}
+                      title={[m.rrn_display, m.birth_date, m.qualification].filter(Boolean).join(' · ')}>
+                      {m.name}{m.relation_to_head && <span className="ml-0.5 text-xs" style={{ color: 'var(--muted)' }}>({m.relation_to_head})</span>}
+                    </span>))}</span>
+                : dash}</td>
             <td>{p.household_size ?? dash}</td>
             <td className="whitespace-nowrap text-xs">{p.disability_type ? `${p.disability_type}${p.disability_grade ? ` · ${p.disability_grade}` : ''}` : dash}</td>
             <td className="whitespace-nowrap">{p.mobile || p.phone || dash}{p.mobile && p.phone && <div className="text-xs" style={{ color: 'var(--muted)' }}>{p.phone}</div>}</td>
@@ -84,12 +92,13 @@ export function PersonsTable({ items, onRequest, onEdit, ...c }: CommonProps & {
             <td className="whitespace-nowrap">
               {dropped
                 ? <button className="btn btn-sm btn-primary" title="지원 대상으로 되돌려 다시 자원 연계에 포함합니다"
-                    onClick={() => confirm(`${p.name} 대상자를 복원할까요? 다시 매칭 대상이 됩니다.`) && c.act(() => api.post(`/api/persons/${p.id}/restore`), '복원했습니다')}>복원</button>
+                    onClick={() => confirm(`${p.name} 대상자를 복원할까요? 다시 매칭 대상이 됩니다.${p.members?.length ? '\n함께 제외됐던 가구원도 복원됩니다.' : ''}`) && c.act(() => api.post(`/api/persons/${p.id}/restore`), '복원했습니다')}>복원</button>
                 : <button className="btn btn-sm btn-primary" title={`${p.name}님의 도움 요청 등록 및 AI 자원 매칭`} onClick={() => onRequest(p)}><Icon as={Plus} size={14} />요청</button>}{' '}
               <button className="btn btn-sm" onClick={() => onEdit(p)}>수정</button>{' '}
               {!dropped && <><button className="btn btn-sm" title="삭제하지 않고 자원 연계에서만 뺍니다(이력 보존, 언제든 복원)"
                 onClick={() => {
-                  const reason = prompt(`${p.name} 대상자를 명단 제외할까요? 사유(선택)를 입력하세요.\n초안 배부는 지워지고, 확정 대기 배부는 그대로 남습니다.`, '자격 상실')
+                  const withMembers = p.members?.length ? `\n가구원 ${p.members.length}명(${p.members.map(m => m.name).join(', ')})도 함께 제외됩니다.` : ''
+                  const reason = prompt(`${p.name} 대상자를 명단 제외할까요? 사유(선택)를 입력하세요.\n초안 배부는 지워지고, 확정 대기 배부는 그대로 남습니다.${withMembers}`, '자격 상실')
                   if (reason !== null) c.act(() => api.post(`/api/persons/${p.id}/drop`, { reason }), '명단 제외했습니다')
                 }}>제외</button>{' '}</>}
               <button className="btn btn-sm" onClick={() => confirm(`${p.name} 대상자를 삭제할까요?`) && c.act(() => api.del(`/api/persons/${p.id}`), '삭제했습니다')}>삭제</button>

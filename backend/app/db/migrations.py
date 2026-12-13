@@ -99,6 +99,18 @@ def _add_person_qualification_list(s: Session) -> None:
                   {"p": protection_for_class(s, cls), "c": cls})
 
 
+def _household_head_only(s: Session) -> None:
+    """v8: 대상자는 가구주만. 요청·배부에 원래 가구원(member_id)을 남기고, 가구원 앞으로 된 요청·배부는 가구주 앞으로 옮긴다."""
+    for table in ("request", "allocation"):
+        cols = {row[1] for row in s.execute(text(f"PRAGMA table_info({table})"))}
+        if "member_id" not in cols:
+            s.execute(text(f"ALTER TABLE {table} ADD COLUMN member_id INTEGER"))
+    s.flush()
+    from ..services.roster import rehome_member_records
+
+    rehome_member_records(s)
+
+
 MIGRATIONS: list[tuple[int, Callable[[Session], None]]] = [
     (2, _add_resource_color),
     (3, _add_person_birth_date),
@@ -106,6 +118,7 @@ MIGRATIONS: list[tuple[int, Callable[[Session], None]]] = [
     (5, _add_person_roster),
     (6, _add_person_roster_status),
     (7, _add_person_qualification_list),
+    (8, _household_head_only),
 ]
 
 

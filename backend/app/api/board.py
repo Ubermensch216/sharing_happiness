@@ -16,6 +16,7 @@ from ..matching.context import DONE, MatchContext
 from ..matching.engine import candidates_for_request, candidates_for_resource, preview_for_request
 from ..services import allocation as svc
 from ..services import autopilot, backup, catalog
+from ..services.roster import household_head
 from . import serializers as ser
 from .deps import actor, get_db
 
@@ -111,7 +112,7 @@ def match_preview(body: MatchPreviewIn, db: Session = Depends(get_db)):
         if body.person_id is not None:
             if body.person_id not in ctx.persons:
                 raise HTTPException(404, "대상자를 찾을 수 없습니다")
-            pid = body.person_id
+            pid = household_head(db, ctx.persons[body.person_id]).id   # 가구원이면 가구주 기준으로 본다
         else:
             pid = -1
             ctx.persons[pid] = Person(id=pid, name="신규 대상자",

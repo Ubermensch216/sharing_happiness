@@ -188,7 +188,8 @@ def test_api_review_flow_drop_and_restore(client):
 
     dropped = client.get("/api/persons?roster=dropped").json()
     assert dropped["total"] == 1 and dropped["items"][0]["roster_status"] == "dropped"
-    assert client.get("/api/persons?roster=active").json()["total"] == 2
+    assert client.get("/api/persons?roster=active").json()["total"] == 1          # 대상자는 가구주만
+    assert client.get("/api/persons?roster=active&members=all").json()["total"] == 2
     pid = dropped["items"][0]["id"]
 
     r = client.post(f"/api/persons/{pid}/restore")

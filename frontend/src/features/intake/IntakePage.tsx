@@ -69,6 +69,10 @@ export default function IntakePage() {
     queryFn: () => api.get<PersonSummary>(`/api/persons/${personId}/summary?month=${ui.month}`),
   })
   const summary = summaryQ.data
+  // 가구원을 골랐으면 가구주로 바꿔 연다(요청·배부·한도는 가구주 기준)
+  useEffect(() => {
+    if (summary?.head_id) setPersonId(summary.head_id)
+  }, [summary?.head_id])
 
   const activeRequest = useMemo(() => {
     if (!activeRequestId || !summary) return null

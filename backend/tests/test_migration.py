@@ -45,7 +45,7 @@ def test_v1_database_gains_resource_color_column_and_keeps_rows(tmp_path):
         assert c.execute(text("SELECT roster_status, dropped_at, dropped_reason FROM person")).all() == [("", None, "")]
         idx = {r[1] for r in c.execute(text("PRAGMA index_list(person)"))}
         assert {"ix_person_rrn", "ix_person_head_rrn", "ix_person_roster_status"} <= idx
-        assert c.execute(text("SELECT value FROM setting WHERE key='schema_version'")).scalar() in (7, "7")
+        assert c.execute(text("SELECT value FROM setting WHERE key='schema_version'")).scalar() in (8, "8")
     init_db(e2)                                    # 두 번 실행해도 안전
     e2.dispose()
 

@@ -15,7 +15,7 @@ from ..matching import eligibility as el
 from ..matching.context import MatchContext
 from ..services import audit, catalog
 from ..services import roster as roster_svc
-from ..services.roster import ROSTER_DROPPED
+from ..services.roster import ROSTER_DROPPED, head_filter, household_head, household_members, is_member, member_filter
 from ..services.settings import rrn_formatter
 from . import serializers as ser
 from .deps import actor, get_db
@@ -30,9 +30,11 @@ router = APIRouter()
 @router.get("/persons")
 def persons(q: str = "", protection: str = "", district: str = "", gender: str = "", roster: str = "",
             qualification_class: str = "", sort: str = "", order: str = "asc", page: int = 1, size: int = 50,
-            db: Session = Depends(get_db)):
-    """roster: '' 전체 | active 지원 대상 | dropped 명단 제외. qualification_class: 수급자 | 차상위 | none(없음)"""
+            members: str = "", db: Session = Depends(get_db)):
+    """roster: '' 전체 | active 지원 대상 | dropped 명단 제외. qualification_class: 수급자 | 차상위 | none(없음)
+    members: '' 가구주(대상자)만 — 검색어가 가구원에 맞으면 그 가구주를 보여 준다 | all 가구원까지 모두"""
     stmt = select(Person)
+    heads_only = members != "all"
     if qualification_class:
         stmt = stmt.where(Person.qualification_class == ("" if qualification_class == "none" else qualification_class))
     if roster == "active":
@@ -46,7 +48,15 @@ def persons(q: str = "", protection: str = "", district: str = "", gender: str =
                  Person.qualification.contains(q_clean)]
         if re.fullmatch(r"\d{6}", q_clean):          # 생년월일 6자리(주민번호 앞자리)로만 찾을 수 있다
             conds.append(Person.rrn.startswith(q_clean))
+        if heads_only:                                # 가구원 이름·주민번호 앞자리로 찾아도 그 가구주가 나온다
+            m_conds = [Person.name.contains(q_clean)]
+            if re.fullmatch(r"\d{6}", q_clean):
+                m_conds.append(Person.rrn.startswith(q_clean))
+            member_heads = select(Person.head_rrn).where(member_filter(), Person.head_rrn != "", or_(*m_conds))
+            conds.append(Person.head_rrn.in_(member_heads))
         stmt = stmt.where(or_(*conds))
+    if heads_only:
+        stmt = stmt.where(head_filter())
     if protection:
         stmt = stmt.where(Person.protection_class == protection)
     if district:
@@ -64,9 +74,22 @@ def persons(q: str = "", protection: str = "", district: str = "", gender: str =
         "disability_type": Person.disability_type, "disability_grade": Person.disability_grade,
         "mobile": Person.mobile, "address": Person.address, "dropped_at": Person.dropped_at,
     }, Person.id)
-    rows = db.scalars(stmt.offset((page - 1) * size).limit(size))
+    rows = list(db.scalars(stmt.offset((page - 1) * size).limit(size)))
     show_rrn = rrn_formatter(db)
-    return page_out(total, [ser.person_out(p, show_rrn) for p in rows], page, size)
+    # 화면의 가구주 행 아래에 펼쳐 볼 가구원 목록(한 번의 조회로)
+    head_rrns = {p.head_rrn for p in rows if p.head_rrn and not is_member(p)}
+    by_head: dict[str, list[Person]] = {}
+    if head_rrns:
+        for m in db.scalars(select(Person).where(Person.head_rrn.in_(head_rrns), member_filter())
+                            .order_by(Person.birth_date, Person.id)):
+            by_head.setdefault(m.head_rrn, []).append(m)
+    out = []
+    for p in rows:
+        item = ser.person_out(p, show_rrn)
+        ms = [] if is_member(p) else by_head.get(p.head_rrn, [])
+        item["members"] = [ser.member_out(m, show_rrn) for m in ms]
+        out.append(item)
+    return page_out(total, out, page, size)
 
 
 @router.get("/persons/{pid}/summary")
@@ -107,11 +130,14 @@ def person_summary(pid: int, month: str | None = None, db: Session = Depends(get
     if p.head_rrn:
         household = [
             {"id": m.id, "name": m.name, "relation_to_head": m.relation_to_head or "", "gender": m.gender or "",
-             "birth_date": ser.d(m.birth_date), "is_self": m.id == p.id}
+             "birth_date": ser.d(m.birth_date), "is_self": m.id == p.id, "is_head": not is_member(m)}
             for m in db.scalars(select(Person).where(Person.head_rrn == p.head_rrn).order_by(Person.birth_date, Person.id))
         ]
+    head = household_head(db, p)
     return {
         "person": ser.person_out(p, rrn_formatter(db)),
+        # 가구원이면 요청·배부·한도는 가구주 기준이다. 화면은 head_id 로 가구주 요약을 열어야 한다.
+        "head_id": head.id if head.id != p.id else None,
         "household": household,
         "month": ctx.month,
         "month_count": ctx.person_month_count(pid),
@@ -170,6 +196,9 @@ def person_update(pid: int, body: dict, request: HttpRequest, db: Session = Depe
         if rrn_gender and not body.get("gender"):
             p.gender = rrn_gender
     p.history_only = False
+    if {"relation_to_head", "head_rrn", "rrn"} & roster.keys():
+        db.flush()
+        roster_svc.rehome_member_records(db)       # 가구원이 됐으면 그 요청·배부를 가구주에게
     audit.log(db, "person.update", "person", p.id, before=audit_safe(before), actor=actor(request))
     db.commit()
     return ser.person_out(p, rrn_formatter(db))
@@ -189,6 +218,7 @@ def person_drop(pid: int, body: DropIn, request: HttpRequest, db: Session = Depe
         raise HTTPException(409, "이미 명단 제외된 대상자입니다")
     out = roster_svc.drop_person(db, p, body.reason.strip() or "담당자가 직접 명단 제외")
     audit.log(db, "person.drop", "person", pid, after={"reason": p.dropped_reason, "drafts_removed": out["drafts_removed"],
+                                                       "members_dropped": out["members_dropped"],
                                                        "pending_confirmed": len(out["pending_confirmed"])}, actor=actor(request))
     db.commit()
     return {"person": ser.person_out(p, rrn_formatter(db)), **out}
@@ -202,10 +232,10 @@ def person_restore(pid: int, request: HttpRequest, db: Session = Depends(get_db)
     if p.roster_status != ROSTER_DROPPED:
         raise HTTPException(409, "명단 제외 상태가 아닙니다")
     before = {"reason": p.dropped_reason}
-    roster_svc.restore_person(p)
-    audit.log(db, "person.restore", "person", pid, before=before, actor=actor(request))
+    n = roster_svc.restore_person(db, p)
+    audit.log(db, "person.restore", "person", pid, before=before, after={"members_restored": n}, actor=actor(request))
     db.commit()
-    return ser.person_out(p, rrn_formatter(db))
+    return {**ser.person_out(p, rrn_formatter(db)), "members_restored": n}
 
 
 @router.delete("/persons/{pid}")

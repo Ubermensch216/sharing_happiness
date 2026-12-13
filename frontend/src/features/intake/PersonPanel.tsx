@@ -109,6 +109,11 @@ export function PersonPanel({
                                 {p.district || '동 미등록'}{p.birth_date ? ` · ${p.birth_date}` : ''}{p.phone ? ` · ${p.phone}` : ''}
                               </div>
                               {!!p.qualifications?.length && <div className="mt-1"><QualChips items={p.qualifications} cls={p.qualification_class} /></div>}
+                              {!!p.members?.length && (
+                                <div className="mt-0.5 truncate text-xs" style={{ color: 'var(--muted)' }}>
+                                  가구원: {p.members.map(m => `${m.name}${m.relation_to_head ? `(${m.relation_to_head})` : ''}`).join(', ')}
+                                </div>
+                              )}
                             </div>
                             <ProtChip value={p.protection_class} />
                           </button>

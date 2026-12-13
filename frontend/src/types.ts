@@ -83,10 +83,20 @@ export interface PersonItem {
   disability_type?: string; disability_grade?: string; mobile?: string; held_qualifications?: string
   /** '' = 지원 대상, 'dropped' = 명단 제외(자원 연계 제외) */
   roster_status?: string; dropped_at?: string | null; dropped_reason?: string
+  /** 가구원이면 true. 대상자는 가구주('본인')뿐이고 가구원은 가구주 아래에 종속된다. */
+  is_member?: boolean
+  /** 대상자 목록에서 가구주 행 아래에 보여 줄 가구원 */
+  members?: HouseholdMemberBrief[]
+}
+
+export interface HouseholdMemberBrief {
+  id: number; name: string; relation_to_head: string; gender: string; birth_date: string | null
+  rrn_display: string; qualification: string; roster_status: string
 }
 
 export interface HouseholdMember {
   id: number; name: string; relation_to_head: string; gender: string; birth_date: string | null; is_self: boolean
+  is_head?: boolean
 }
 
 export interface PersonCooldown {
@@ -96,6 +106,8 @@ export interface PersonCooldown {
 export interface PersonSummary {
   person: PersonItem
   household?: HouseholdMember[]
+  /** 조회한 사람이 가구원이면 그 가구주의 id(요청·배부·한도는 가구주 기준) */
+  head_id?: number | null
   month: string
   month_count: number
   max_monthly_allocations: number

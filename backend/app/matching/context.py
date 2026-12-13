@@ -23,6 +23,12 @@ def is_dropped(p: Person | None) -> bool:
     return p is not None and p.roster_status == ROSTER_DROPPED
 
 
+def is_member(p: Person | None) -> bool:
+    from ..services.roster import is_member as _is_member
+
+    return _is_member(p)
+
+
 def months_between(d1: date, d2: date) -> int:
     """d1 → d2 의 경과 개월(일자 보정). legacy monthsBetween 과 같은 의미."""
     m = (d2.year - d1.year) * 12 + (d2.month - d1.month)

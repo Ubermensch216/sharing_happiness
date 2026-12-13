@@ -223,6 +223,11 @@ class Importer:
             person.gender = gender
         return person, False
 
+    def _to_head(self, person: Person) -> tuple[Person, int | None]:
+        """가구원이면 (가구주, 원래 가구원 id), 아니면 (본인, None). 가구원 앞 요청·배부는 가구주에게 귀속."""
+        head = roster_svc.household_head(self.s, person)
+        return (head, person.id) if head.id != person.id else (person, None)
+
     # --- 대상자 ---
     def import_beneficiaries(self, rows: list[dict]) -> dict:
         created_p = created_r = skipped = invalid = 0
@@ -236,6 +241,7 @@ class Importer:
                 continue
             person, is_new = self._upsert_person(d, history_only=False)
             created_p += int(is_new)
+            person, member_id = self._to_head(person)
             rd = parse_date(d.get("requested_at"))
             month = normalize_month(d.get("month"), rd)
             detail = str(d.get("detail", "")).strip()
@@ -244,7 +250,7 @@ class Importer:
                 skipped += 1
                 continue
             solved = str(d.get("solved", "N")).strip().upper() in ("Y", "해결됨", "해결")
-            self.s.add(Request(person_id=person.id, type=t, detail=detail, requested_at=rd, month=month,
+            self.s.add(Request(person_id=person.id, member_id=member_id, type=t, detail=detail, requested_at=rd, month=month,
                                status="fulfilled" if solved else "open"))
             existing.add(sig)
             created_r += 1
@@ -474,7 +480,7 @@ class Importer:
                 self.s.add(p)
                 self.everyone.append(p)
             elif p.roster_status == ROSTER_DROPPED:
-                roster_svc.restore_person(p)
+                roster_svc.restore_one(p)
             vals["history_only"] = False
             for k, v in vals.items():
                 if k == "qualifications" and set(getattr(p, k) or []) == set(v):
@@ -483,16 +489,19 @@ class Importer:
                     setattr(p, k, v)
             self.by_rrn[rrn] = p
         self.s.flush()
+        moved = roster_svc.rehome_member_records(self.s)   # 명부로 가구원이 된 사람의 요청·배부를 가구주에게
 
         reason = f"명부 엑셀에서 빠짐 ({datetime.now():%Y-%m-%d} 업로드)"
         pending_confirmed: list[dict] = []
         drafts_removed = 0
         for p in targets:
+            if p.roster_status == ROSTER_DROPPED:      # 앞서 가구주와 함께 제외된 가구원
+                continue
             out = roster_svc.drop_person(self.s, p, reason)
             drafts_removed += out["drafts_removed"]
             pending_confirmed += out["pending_confirmed"]
         self.s.flush()
-        return {**report, "dropped": len(targets), "drop_scope": drop_scope, "drafts_removed": drafts_removed,
+        return {**report, **moved, "dropped": len(targets), "drop_scope": drop_scope, "drafts_removed": drafts_removed,
                 "pending_confirmed": pending_confirmed}
 
     # --- 자원 ---
@@ -560,6 +569,7 @@ class Importer:
                 continue
             person, is_new = self._upsert_person(d, history_only=True)
             created_persons += int(is_new)
+            person, member_id = self._to_head(person)
             ad = parse_date(d.get("allocate_date"))
             cat = str(d.get("category", "")).strip()
             desc = str(d.get("description", "")).strip()
@@ -591,6 +601,7 @@ class Importer:
 
             self.s.add(Allocation(
                 resource_id=res.id if res else None, request_id=req.id if req else None, person_id=person.id,
+                member_id=member_id,
                 type=t, category=cat, description=desc, donor_name=donor_name, qty=qty, unit_price=price,
                 amount=qty * price, status="delivered", source="import",
                 month=normalize_month(d.get("month"), ad), allocate_date=ad, confirmed_at=datetime.now(),

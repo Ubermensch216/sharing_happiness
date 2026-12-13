@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..db.models import Allocation, Person, Request
 from ..services import audit, catalog
+from ..services.roster import household_head
 from ..services.allocation import sync_request_status
 from . import serializers as ser
 from .deps import actor, get_db
@@ -75,8 +76,11 @@ def request_create(body: RequestIn, request: HttpRequest, db: Session = Depends(
         person = create_person_model(db, body.person)
     else:
         raise HTTPException(422, "person_id 또는 person 이 필요합니다")
+    head = household_head(db, person)          # 가구원 앞으로 들어온 요청은 가구주 앞으로 귀속
+    member_id = person.id if head.id != person.id else None
+    person = head
     rd = body.requested_at or date.today()
-    r = Request(person_id=person.id, type=t, category=body.category, detail=body.detail, requested_at=rd,
+    r = Request(person_id=person.id, member_id=member_id, type=t, category=body.category, detail=body.detail, requested_at=rd,
                 month=rd.strftime("%Y-%m"), status="open")
     if body.ai_preview is not None:
         pv = body.ai_preview
@@ -88,7 +92,7 @@ def request_create(body: RequestIn, request: HttpRequest, db: Session = Depends(
         r.ai_status = "done" if pv.source == "llm" else ("fallback" if pv.needs or pv.urgency else "none")
     db.add(r)
     db.flush()
-    audit.log(db, "request.create", "request", r.id, after={"type": t, "person_id": person.id}, actor=actor(request))
+    audit.log(db, "request.create", "request", r.id, after={"type": t, "person_id": person.id, "member_id": member_id}, actor=actor(request))
     db.commit()
     enqueue_ai(request, "request", r.id)
     return ser.request_out(r, person)

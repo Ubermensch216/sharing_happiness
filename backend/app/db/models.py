@@ -58,6 +58,8 @@ class Request(Base):
     __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
     id: Mapped[int] = mapped_column(primary_key=True)
     person_id: Mapped[int] = mapped_column(ForeignKey("person.id"), index=True)
+    # 가구원 앞으로 들어와 가구주(person_id)에게 귀속된 요청이면 원래 가구원의 person.id
+    member_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     type: Mapped[str] = mapped_column(String(2), index=True)
     category: Mapped[str | None] = mapped_column(String(20), nullable=True)
     detail: Mapped[str] = mapped_column(Text, default="")
@@ -144,6 +146,8 @@ class Allocation(Base):
     resource_id: Mapped[int | None] = mapped_column(ForeignKey("resource.id"), nullable=True, index=True)
     request_id: Mapped[int | None] = mapped_column(ForeignKey("request.id"), nullable=True, index=True)
     person_id: Mapped[int] = mapped_column(ForeignKey("person.id"), index=True)
+    # 가구원 앞으로 이뤄져 가구주(person_id)에게 귀속된 배부면 원래 가구원의 person.id
+    member_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # 이관·삭제에 대비한 스냅샷
     type: Mapped[str] = mapped_column(String(2), index=True)
     category: Mapped[str] = mapped_column(String(20), default="")

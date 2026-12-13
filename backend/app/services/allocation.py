@@ -87,7 +87,7 @@ def create_draft(s: Session, request_id: int, resource_id: int, qty: int = 1, so
 
     req, res = ctx.requests[request_id], ctx.resources[resource_id]
     a = Allocation(
-        resource_id=res.id, request_id=req.id, person_id=req.person_id, qty=qty,
+        resource_id=res.id, request_id=req.id, person_id=req.person_id, member_id=req.member_id, qty=qty,
         amount=qty * res.unit_price, status="draft", source=source, score=ev["score"],
         score_breakdown={"factors": ev["factors"], "contrib": ev["contrib"], "chips": ev["chips"],
                          "category_match": ev["category_match"], "cosine": ev["cosine"], "version": config.SCORE_VERSION},

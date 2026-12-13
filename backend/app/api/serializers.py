@@ -9,6 +9,7 @@ from ..codes import CATEGORY_LABELS, TYPE_ICONS
 from ..db.models import Allocation, Donor, Person, Request, Resource
 from ..matching import eligibility as el
 from ..matching.context import MatchContext
+from ..services.roster import is_member
 
 _CAT_CODE_RE = re.compile(r"\b([A-Z]{2}_[A-Z]+)\b")
 
@@ -23,6 +24,13 @@ def humanize_review_reason(reason: str, cat_labels: dict[str, str] | None = None
 
 def d(v: date | None) -> str | None:
     return v.isoformat() if v else None
+
+
+def member_out(m: Person, show_rrn: Callable[[str], str]) -> dict:
+    """가구주 행 아래에 펼쳐 보이는 가구원 요약."""
+    return {"id": m.id, "name": m.name, "relation_to_head": m.relation_to_head or "", "gender": m.gender or "",
+            "birth_date": d(m.birth_date), "rrn_display": show_rrn(m.rrn), "qualification": m.qualification or "",
+            "roster_status": m.roster_status or ""}
 
 
 def person_out(p: Person, show_rrn: Callable[[str], str]) -> dict:
@@ -41,6 +49,7 @@ def person_out(p: Person, show_rrn: Callable[[str], str]) -> dict:
         "mobile": p.mobile or "", "held_qualifications": p.held_qualifications or "",
         "roster_status": p.roster_status or "", "dropped_at": p.dropped_at.isoformat(timespec="minutes") if p.dropped_at else None,
         "dropped_reason": p.dropped_reason or "",
+        "is_member": is_member(p),          # 가구원이면 대상자가 아니다(가구주 아래 종속)
     }
 
 
@@ -55,7 +64,7 @@ def request_out(r: Request, p: Person, today: date | None = None, draft_ids: lis
         "wait_days": wait, "status": r.status, "ai_status": r.ai_status, "ai_needs": r.ai_needs or [],
         "ai_urgency": r.ai_urgency, "ai_tags": r.ai_tags or [], "ai_summary": r.ai_summary,
         "ai_confidence": r.ai_confidence, "review_reason": humanize_review_reason(r.review_reason), "reviewed": r.reviewed,
-        "draft_ids": draft_ids or [],
+        "draft_ids": draft_ids or [], "member_id": r.member_id,
     }
 
 
@@ -93,5 +102,5 @@ def allocation_out(a: Allocation, person: Person | None = None) -> dict:
         "qty": a.qty, "unit_price": a.unit_price, "amount": a.amount, "status": a.status, "source": a.source,
         "score": a.score, "chips": (a.score_breakdown or {}).get("chips", []), "reason_text": a.reason_text,
         "rule_override_note": a.rule_override_note, "violations": a.violations or [], "batch_id": a.batch_id,
-        "month": a.month, "allocate_date": d(a.allocate_date),
+        "month": a.month, "allocate_date": d(a.allocate_date), "member_id": a.member_id,
     }

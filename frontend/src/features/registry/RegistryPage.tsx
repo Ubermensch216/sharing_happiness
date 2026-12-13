@@ -16,7 +16,7 @@ type ListTab = Exclude<RegistryTab, 'import'>
 const TABS: [ListTab, LucideIcon, string][] = [['requests', ClipboardPen, '요청'], ['resources', Package, '자원'], ['persons', Users, '대상자'], ['allocations', Truck, '배부 현황']]
 const REQUEST_STATUS = ['open', 'matched', 'fulfilled', 'closed']
 const ALLOCATION_STATUS = ['draft', 'confirmed', 'delivered', 'cancelled']
-const SEARCH_HINT: Record<ListTab, string> = { persons: '이름·연락처·가구주·주소·생년월일 6자리 검색', requests: '이름·요청 내용 검색', resources: '자원 ID·자원명·기탁자 검색', allocations: '이름·자원 검색' }
+const SEARCH_HINT: Record<ListTab, string> = { persons: '이름(가구원 포함)·연락처·주소·생년월일 6자리 검색', requests: '이름·요청 내용 검색', resources: '자원 ID·자원명·기탁자 검색', allocations: '이름·자원 검색' }
 
 function useCount(kind: ListTab) {
   return useQuery({ queryKey: ['manage', 'count', kind], queryFn: () => api.get<Page<unknown>>(`/api/${kind}${qs({ page: 1, size: 1 })}`) }).data?.total
