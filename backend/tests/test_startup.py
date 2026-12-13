@@ -130,7 +130,7 @@ def make_dist(tmp_path):
 
 def test_index_is_revalidated_and_hashed_assets_are_immutable(sf, tmp_path):
     """옛 index.html 이 캐시되면 다시 빌드한 뒤 사라진 assets 를 찾느라 빈 화면이 된다."""
-    with TestClient(create_app(session_factory=sf, start_ai=False, frontend_dist=make_dist(tmp_path))) as c:
+    with TestClient(create_app(session_factory=sf, start_ai=False, frontend_dist=make_dist(tmp_path), require_auth=False)) as c:
         for path in ("/", "/manage", "/anything/deep"):
             r = c.get(path)
             assert r.status_code == 200 and 'id="root"' in r.text

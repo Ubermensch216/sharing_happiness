@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api'
 import { useUi } from '../../store'
+import { SecuritySection } from '../auth/AuthGate'
 import type { AiStatus, Branding, Settings } from '../../types'
 import { Field } from '../../components/ui'
 import { Icon, Moon, Sun, CircleCheck, Circle, Leaf } from '../../components/icons'
@@ -100,6 +101,7 @@ export function SystemPanel() {
       <div className="space-y-4">
         <BrandingSection />
         <PrivacySection />
+        <SecuritySection />
         <section className="card space-y-2 p-4">
           <h2 className="font-bold">화면</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm">

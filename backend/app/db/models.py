@@ -184,6 +184,30 @@ class Setting(Base):
     value: Mapped[Any] = mapped_column(JSON)
 
 
+class AuthCredential(Base):
+    """로그인 암호(한 행). 원문이 아니라 scrypt 해시만 저장한다."""
+    __tablename__ = "auth_credential"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AuthSession(Base):
+    """로그인 세션. 쿠키 토큰의 SHA-256 만 저장한다."""
+    __tablename__ = "auth_session"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen: Mapped[datetime] = mapped_column(DateTime)
+
+
+class AuthThrottle(Base):
+    """접속 주소별 암호 실패 횟수와 잠금."""
+    __tablename__ = "auth_throttle"
+    client: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
     __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지

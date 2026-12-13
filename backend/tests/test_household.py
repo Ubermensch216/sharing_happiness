@@ -23,7 +23,7 @@ from tests.test_roster import KIM, KIM_WIFE, PARK, xlsx
 def client():
     e = make_engine(":memory:")
     init_db(e)
-    app = create_app(session_factory=sessionmaker(bind=e, expire_on_commit=False), start_ai=False)
+    app = create_app(session_factory=sessionmaker(bind=e, expire_on_commit=False), start_ai=False, require_auth=False)
     with TestClient(app) as c:
         yield c
     e.dispose()

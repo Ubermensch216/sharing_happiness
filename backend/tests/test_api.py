@@ -15,7 +15,7 @@ def client():
     e = make_engine(":memory:")
     init_db(e)
     sf = sessionmaker(bind=e, expire_on_commit=False)
-    app = create_app(session_factory=sf, start_ai=False)
+    app = create_app(session_factory=sf, start_ai=False, require_auth=False)
     with TestClient(app) as c:
         yield c
     e.dispose()
@@ -222,7 +222,7 @@ def test_export_roundtrip_reimport(loaded):
     # 새 DB 에 시트별로 다시 가져오면 같은 규모로 복원
     e = make_engine(":memory:"); init_db(e)
     sf = sessionmaker(bind=e, expire_on_commit=False)
-    with TestClient(create_app(session_factory=sf, start_ai=False)) as c2:
+    with TestClient(create_app(session_factory=sf, start_ai=False, require_auth=False)) as c2:
         for name in ("beneficiaries", "resources", "allocations"):
             single = loaded.get("/api/io/export", params={"kind": name}).content
             res = c2.post("/api/io/import", files={"file": (f"{name}.xlsx", single)})

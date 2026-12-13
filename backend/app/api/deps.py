@@ -18,6 +18,6 @@ def get_db(request: Request) -> Iterator[Session]:
 
 
 def actor(request: Request) -> str:
-    """로그인이 없으므로 감사로그 작성자는 접속 IP."""
+    """암호 하나를 함께 쓰고 사용자 계정이 없으므로 감사로그 작성자는 접속 IP."""
     host = request.client.host if request.client else "local"
     return "local" if host in ("127.0.0.1", "::1", "testclient") else host

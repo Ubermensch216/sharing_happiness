@@ -241,7 +241,7 @@ def client():
     e = make_engine(":memory:")
     init_db(e)
     sf = sessionmaker(bind=e, expire_on_commit=False)
-    app = create_app(session_factory=sf, start_ai=False)
+    app = create_app(session_factory=sf, start_ai=False, require_auth=False)
     with TestClient(app) as c:
         c.sf = sf
         yield c

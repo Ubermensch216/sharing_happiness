@@ -37,7 +37,7 @@ if (-not $SkipCheck) {
 # 2. LAN 모드 안내
 if ($Lan) {
     Write-Banner '[경고] LAN 공유 모드'
-    Write-Host ' - 같은 네트워크의 모든 PC 가 로그인 없이 접속해 개인정보를 볼 수 있습니다.' -ForegroundColor Yellow
+    Write-Host ' - 암호를 아는 사람은 같은 네트워크의 어느 PC 에서나 접속합니다. 통신은 암호화되지 않습니다(HTTP).' -ForegroundColor Yellow
     Write-Host ' - 사내의 신뢰할 수 있는 망에서만 사용하세요. 공용 Wi-Fi 에서는 사용하지 마세요.' -ForegroundColor Yellow
     Write-Host ' - Windows 방화벽 허용 창이 뜨면 "개인 네트워크"만 허용하세요.' -ForegroundColor Yellow
     Write-Host ''

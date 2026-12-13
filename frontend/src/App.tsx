@@ -4,6 +4,7 @@ import { api } from './api'
 import { useUi, type Page } from './store'
 import { useServerEvents } from './lib/sse'
 import { Toasts } from './components/Toasts'
+import { logout } from './features/auth/AuthGate'
 import { CommandPalette } from './components/CommandPalette'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Icon, Leaf, Search, Settings } from './components/icons'
@@ -111,6 +112,7 @@ export default function App() {
               onClick={e => { try { e.currentTarget.showPicker?.() } catch { /* 사용자 동작이 아니면 무시 */ } }}
               onChange={e => e.target.value && ui.set({ month: e.target.value })} />
             <button className="btn btn-sm" onClick={() => ui.set({ paletteOpen: true })} aria-label="명령창 열기 (Ctrl+K)"><Icon as={Search} size={16} /><span className="hidden sm:inline">무엇을 도와드릴까요?</span> <kbd className="chip">Ctrl+K</kbd></button>
+            <button className="btn btn-sm" onClick={() => logout()} title="로그아웃하고 로그인 화면으로 돌아갑니다">잠그기</button>
             <button className="btn btn-sm !w-9 !p-0" aria-label="설정" title="설정" aria-current={ui.page === 'settings' ? 'page' : undefined} onClick={() => ui.set({ page: 'settings' })}
               style={ui.page === 'settings' ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}><Icon as={Settings} size={18} /></button>
           </div>

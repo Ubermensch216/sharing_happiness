@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 from . import config
 from .ai.queue import AiQueue
-from .api import ai_routes, board, branding, catalog, data_io, manage, system
+from .api import ai_routes, auth, board, branding, catalog, data_io, manage, system
 from .db import session as dbs
 from .services import backup
 
@@ -38,7 +38,8 @@ class _HashedAssets(StaticFiles):
 
 
 def create_app(session_factory: sessionmaker | None = None, start_ai: bool | None = None,
-               frontend_dist: Path | None = None) -> FastAPI:
+               frontend_dist: Path | None = None, require_auth: bool = True) -> FastAPI:
+    """require_auth=False 는 테스트 전용(로그인 없이 API 호출)."""
     sf = session_factory or dbs.SessionLocal
     ai_on = config.AI_ENABLED if start_ai is None else start_ai
 
@@ -60,13 +61,17 @@ def create_app(session_factory: sessionmaker | None = None, start_ai: bool | Non
         if queue:
             await queue.stop()
 
-    app = FastAPI(title="행복나눔 AI 매칭 서비스", version="1.0.0", lifespan=lifespan)
+    # API 문서 화면은 끈다(로그인 밖에 API 목록을 내놓지 않는다).
+    app = FastAPI(title="행복나눔 AI 매칭 서비스", version="1.0.0", lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
     app.state.session_factory = sf
     app.state.ai_queue = None
+    app.state.require_auth = require_auth
+    app.middleware("http")(auth.guard)
     # 개발 서버(Vite) 전용. 운영은 같은 오리진에서 서빙하므로 CORS 불필요.
     app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                        allow_methods=["*"], allow_headers=["*"])
-    for r in (system.router, branding.router, catalog.router, board.router, manage.router, data_io.router, ai_routes.router):
+    for r in (auth.router, system.router, branding.router, catalog.router, board.router, manage.router, data_io.router, ai_routes.router):
         app.include_router(r)
 
     dist = Path(frontend_dist) if frontend_dist else config.FRONTEND_DIST

@@ -1,5 +1,6 @@
 """명령줄 도구: python -m app.cli import|report|backup|serve
 
+  reset-password    로그인 암호를 지운다(다음 접속 때 새로 정함)
   import <엑셀...>   대상자→자원→배부 순으로 가져오고 이관 리포트를 출력
   report            현재 DB 의 이관 리포트
   backup            즉시 백업
@@ -65,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p_imp = sub.add_parser("import"); p_imp.add_argument("files", nargs="+"); p_imp.add_argument("--json", action="store_true")
-    sub.add_parser("report"); sub.add_parser("backup")
+    sub.add_parser("report"); sub.add_parser("backup"); sub.add_parser("reset-password")
     p_srv = sub.add_parser("serve"); p_srv.add_argument("--lan", action="store_true"); p_srv.add_argument("--port", type=int, default=8000); p_srv.add_argument("--open", action="store_true")
     a = ap.parse_args(argv)
 
@@ -85,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         if not (config.FRONTEND_DIST / "index.html").exists():
             print(f"[경고] 화면 파일이 없습니다: {config.FRONTEND_DIST}  (setup.bat 을 실행하세요)")
         if a.lan:
-            print("[주의] LAN 공유 모드: 같은 네트워크의 누구나 접속할 수 있고 로그인이 없습니다. 신뢰할 수 있는 망에서만 사용하세요.")
+            print("[주의] LAN 공유 모드: 같은 네트워크에서 암호를 아는 사람은 접속할 수 있고, 통신은 암호화되지 않습니다(HTTP). 신뢰할 수 있는 망에서만 사용하세요.")
         print(f"서버를 시작합니다… 준비되면 {url} 이 열립니다 (보통 3~10초).")
         if a.open:
             open_browser_when_ready(a.port)
@@ -101,6 +102,11 @@ def main(argv: list[str] | None = None) -> int:
         print(p or "백업할 DB 파일이 없습니다")
         return 0
     with dbs.SessionLocal() as s:
+        if a.cmd == "reset-password":
+            from .services import auth
+            auth.reset(s)
+            print("암호를 지웠습니다. 이 PC에서 화면을 열면 새 암호를 정하게 됩니다.")
+            return 0
         if a.cmd == "report":
             _print_report(excel_import.build_report(s))
             return 0

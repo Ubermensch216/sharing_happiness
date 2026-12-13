@@ -10,6 +10,9 @@ export class ApiError extends Error {
   get isOverride() { return this.status === 409 && this.body?.code === 'OVERRIDE_REQUIRED' }
 }
 
+/** 로그인이 풀렸을 때(만료·로그아웃) 화면에 알리는 이벤트 */
+export const AUTH_REQUIRED_EVENT = 'happiness:auth-required'
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -19,6 +22,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   let data: any = null
   const text = await res.text()
   if (text) { try { data = JSON.parse(text) } catch { data = { message: text.slice(0, 200) } } }
+  if (res.status === 401 && data?.code === 'AUTH_REQUIRED') window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT))
   if (!res.ok) throw new ApiError(res.status, data)
   return data as T
 }
