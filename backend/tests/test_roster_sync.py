@@ -11,6 +11,7 @@ from app.db.models import Allocation, Person, Request, Resource
 from app.db.session import init_db, make_engine
 from app.io.excel_import import RosterConfirmError, import_file, preview_file
 from app.main import create_app
+from app.services.settings import update_settings
 from app.matching import eligibility as el
 from app.matching.context import MatchContext
 from app.matching.engine import candidates_for_resource
@@ -54,14 +55,16 @@ def park_with_requests(session, park):
 
 def test_preview_reports_added_changed_missing_without_touching_db(session):
     people = base(session)
+    update_settings(session, {"mask_rrn": True})
+    session.commit()
     pv = preview_file(xlsx([kim_changed(), KIM_WIFE, NEW]), s=session)
     d = pv["diff"]
     assert (d["added"], d["updated"], d["unchanged"], d["restored"], d["missing"]) == (1, 1, 1, 0, 1)
-    assert d["added_list"][0]["name"] == "최신규" and d["added_list"][0]["rrn_masked"] == "700707-1******"
+    assert d["added_list"][0]["name"] == "최신규" and d["added_list"][0]["rrn_display"] == "700707-1******"
     ch = {c["field"]: (c["before"], c["after"]) for c in d["changed_list"][0]["changes"]}
     assert ch["mobile"] == ("010-1111-1111", "010-9999-9999")
     assert ch["qualifications"] == ("기초생계급여", "기초의료급여")
-    assert d["missing_list"][0]["name"] == "박엄마" and d["missing_list"][0]["rrn_masked"] == "850505-2******"
+    assert d["missing_list"][0]["name"] == "박엄마" and d["missing_list"][0]["rrn_display"] == "850505-2******"
     assert "2345678" not in json.dumps(d, ensure_ascii=False)         # 비교 결과에도 원문 주민번호 없음
     session.expire_all()                                                # 미리보기는 DB 를 바꾸지 않는다
     assert session.query(Person).count() == 3
@@ -171,6 +174,7 @@ def up(c, url, data, **form):
 
 
 def test_api_review_flow_drop_and_restore(client):
+    client.put("/api/settings", json={"mask_rrn": True})
     assert up(client, "/api/io/import", xlsx([KIM, KIM_WIFE, PARK])).status_code == 200
     pv = up(client, "/api/io/preview", xlsx([KIM, KIM_WIFE]))
     assert pv.status_code == 200 and pv.json()["diff"]["missing"] == 1

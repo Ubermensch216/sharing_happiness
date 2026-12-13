@@ -136,7 +136,7 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
                   <summary className="cursor-pointer text-sm font-semibold">자격·가구·장애 정보</summary>
                   <div className="mt-2">
                     <RosterFields value={rosterForm} onChange={onRoster} codes={codes}
-                      rrnMasked={summary.person.rrn_masked} headRrnMasked={summary.person.head_rrn_masked} />
+                      rrnCurrent={summary.person.rrn_display} headRrnCurrent={summary.person.head_rrn_display} />
                   </div>
                 </details>
                 <div className="flex justify-end gap-1.5">
@@ -254,11 +254,11 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
   )
 }
 
-/** 대상자 명부 정보(읽기 전용). 주민등록번호는 서버가 가린 값만 보여 준다. */
+/** 대상자 명부 정보(읽기 전용). 주민등록번호는 설정(마스킹)에 따라 서버가 준 모양 그대로 보여 준다. */
 function RosterInfo({ summary }: { summary: PersonSummary }) {
   const p = summary.person
   const rows: [string, string][] = [
-    ['주민등록번호', p.rrn_masked ?? ''],
+    ['주민등록번호', p.rrn_display ?? ''],
     ['자격분류', p.qualification_class ?? ''],
     ['자격명', (p.qualifications ?? []).join(', ')],
     ['가구주', p.head_name ? `${p.head_name}${p.relation_to_head ? ` · 관계 ${p.relation_to_head}` : ''}` : ''],

@@ -67,7 +67,7 @@ export function PersonsTable({ items, onRequest, onEdit, ...c }: CommonProps & {
           <tr key={p.id} style={dropped ? { opacity: 0.75 } : undefined}>
             <td className="whitespace-nowrap">{p.name}{p.history_only && <span className="chip ml-1" title="배부 이력에서만 발견된 사람">이력</span>}
               {dropped && <span className="chip ml-1" style={{ color: 'var(--warn)' }} title={`${p.dropped_reason || ''}${p.dropped_at ? ` · ${p.dropped_at.replace('T', ' ')}` : ''}`}>명단 제외</span>}</td>
-            <td className="whitespace-nowrap font-mono text-xs">{p.rrn_masked || dash}</td>
+            <td className="whitespace-nowrap font-mono text-xs">{p.rrn_display || dash}</td>
             <td className="whitespace-nowrap">{p.gender || dash}</td>
             <td className="whitespace-nowrap">
               {p.birth_date

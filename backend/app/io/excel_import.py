@@ -22,13 +22,14 @@ from sqlalchemy.orm import Session
 from ..ai.fallback_rules import infer_category
 from ..codes import (
     DISABILITY_GRADES,DISABILITY_TYPES, canonical_qualifications, classify_qualifications,
-    join_qualifications, mask_rrn, normalize_disability_grade, normalize_disability_type, normalize_gender,
+    join_qualifications, normalize_disability_grade, normalize_disability_type, normalize_gender,
     normalize_rrn, normalize_type, parse_rrn, qualification_class, split_qualifications, type_of_category,
 )
 from ..db.models import Allocation, Donor, Person, Request, Resource
 from ..services import roster as roster_svc
 from ..services.allocation import recompute_resource_allocated
 from ..services.roster import ROSTER_DROPPED
+from ..services.settings import rrn_formatter
 
 BENEFICIARY_MAP = {
     "성명": "name", "성별": "gender", "주민등록번호": "rrn", "주민번호": "rrn",
@@ -369,7 +370,7 @@ class Importer:
                 "file_districts": file_districts, "missing": missing}
 
     @staticmethod
-    def _changes(person: Person, vals: dict[str, Any]) -> list[dict]:
+    def _changes(person: Person, vals: dict[str, Any], show_rrn) -> list[dict]:
         out = []
         for k, v in vals.items():
             if k in ("birth_year", "qualification"):     # qualification 은 목록(qualifications)의 복사본
@@ -382,7 +383,7 @@ class Importer:
                     continue
                 b, a = join_qualifications(old), join_qualifications(v)
             elif k in ("rrn", "head_rrn"):
-                b, a = mask_rrn(old), mask_rrn(v)
+                b, a = show_rrn(old), show_rrn(v)
             elif k == "birth_date":
                 b, a = (old.isoformat() if old else ""), (v.isoformat() if v else "")
             else:
@@ -405,16 +406,17 @@ class Importer:
         return out
 
     def roster_report(self, plan: dict) -> dict:
-        """비교 결과를 화면용으로 정리(주민번호는 마스킹)."""
+        """비교 결과를 화면용으로 정리(주민번호 표시는 mask_rrn 설정을 따른다)."""
         added, changed, restored, unchanged = [], [], [], 0
+        show_rrn = rrn_formatter(self.s)
         for rrn, e in plan["entries"].items():
             p, vals = e["person"], e["vals"]
             if p is None:
-                added.append({"row": e["row"], "name": vals["name"], "rrn_masked": mask_rrn(rrn),
+                added.append({"row": e["row"], "name": vals["name"], "rrn_display": show_rrn(rrn),
                               "district": vals.get("district", ""), "qualification": vals.get("qualification", "")})
                 continue
-            ch = self._changes(p, vals)
-            item = {"person_id": p.id, "row": e["row"], "name": vals["name"], "rrn_masked": mask_rrn(rrn),
+            ch = self._changes(p, vals, show_rrn)
+            item = {"person_id": p.id, "row": e["row"], "name": vals["name"], "rrn_display": show_rrn(rrn),
                     "linked_existing": e["linked"], "changes": ch}
             if p.roster_status == ROSTER_DROPPED:
                 restored.append({**item, "dropped_reason": p.dropped_reason or ""})
@@ -425,7 +427,7 @@ class Importer:
         miss = plan["missing"]
         pend = self._pending([p.id for p in miss])
         fd = plan["file_districts"]
-        missing = [{"person_id": p.id, "name": p.name, "rrn_masked": mask_rrn(p.rrn), "district": p.district,
+        missing = [{"person_id": p.id, "name": p.name, "rrn_display": show_rrn(p.rrn), "district": p.district,
                     "qualification": p.qualification or "", "in_file_district": bool(fd) and p.district in fd,
                     **pend[p.id]} for p in miss]
         active = sum(1 for p in self.everyone if p.rrn and p.roster_status != ROSTER_DROPPED)
@@ -715,6 +717,9 @@ def preview_file(source: str | Path | bytes, kind: str | None = None, s: Session
         out = {"kind": kind, "rows": len(rows), "headers": headers, "unmapped_headers": [],
                "ignored_headers": roster_ignored(headers), "fields": [], "sample": sample, "column_values": {}}
         if s is not None:
+            show_rrn = rrn_formatter(s)          # 미리보기 샘플 행의 주민번호 열도 설정을 따른다
+            out["sample"] = [{k: show_rrn(v) if ROSTER_MAP.get(squash(k)) in ("rrn", "head_rrn") else v for k, v in r.items()}
+                             for r in sample]
             imp = Importer(s)
             out["diff"] = imp.roster_report(imp.plan_roster(rows))
         return out

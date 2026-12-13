@@ -253,9 +253,11 @@ def post_xlsx(c, url, data):
 
 
 def test_api_upload_preview_and_masking(client):
+    assert client.put("/api/settings", json={"mask_rrn": True}).status_code == 200
     pv = post_xlsx(client, "/api/io/preview", xlsx([KIM, KIM_WIFE]))
     assert pv.status_code == 200, pv.text
     assert pv.json()["kind"] == "roster" and pv.json()["unmapped_headers"] == []
+    assert "1042817" not in pv.text and "2123456" not in pv.text     # 미리보기 응답(샘플 행 포함)에도 원문 없음
 
     r = post_xlsx(client, "/api/io/import", xlsx([KIM, KIM_WIFE]))
     assert r.status_code == 200, r.text
@@ -267,7 +269,7 @@ def test_api_upload_preview_and_masking(client):
     assert "1042817" not in body and "2123456" not in body           # 원문 주민번호는 응답에 없음
     items = {p["name"]: p for p in lst.json()["items"]}
     kim = items["김가장"]
-    assert kim["rrn_masked"] == "540315-1******" and kim["head_rrn_masked"] == "540315-1******"
+    assert kim["rrn_display"] == "540315-1******" and kim["head_rrn_display"] == "540315-1******"
     assert kim["qualification"] == "기초생계급여" and kim["qualification_class"] == "수급자"
     assert kim["disability_type"] == "지체장애" and kim["mobile"] == "010-1111-1111"
     assert "rrn" not in kim and "head_rrn" not in kim
@@ -283,14 +285,35 @@ def test_api_upload_preview_and_masking(client):
         assert "1042817" not in logs
 
 
+def test_api_shows_full_rrn_until_masking_is_turned_on(client):
+    assert client.get("/api/settings").json()["mask_rrn"] is False      # 기본은 원문 표시
+    pv = post_xlsx(client, "/api/io/preview", xlsx([KIM])).json()
+    assert pv["diff"]["added_list"][0]["rrn_display"] == "540315-1042817"
+    assert post_xlsx(client, "/api/io/import", xlsx([KIM])).status_code == 200
+
+    kim = client.get("/api/persons").json()["items"][0]
+    assert kim["rrn_display"] == "540315-1042817" and kim["head_rrn_display"] == "540315-1042817"
+    assert client.get(f"/api/persons/{kim['id']}/summary").json()["person"]["rrn_display"] == "540315-1042817"
+
+    assert client.put("/api/settings", json={"mask_rrn": "false"}).status_code == 422
+    assert client.put("/api/settings", json={"mask_rrn": True}).json()["mask_rrn"] is True
+    assert client.get("/api/persons").json()["items"][0]["rrn_display"] == "540315-1******"
+    client.put("/api/settings", json={"mask_rrn": False})
+    assert client.get("/api/persons").json()["items"][0]["rrn_display"] == "540315-1042817"
+    with client.sf() as db:                                              # 감사 로그는 설정과 무관하게 가림
+        logs = json.dumps([[a.before, a.after] for a in db.query(AuditLog)], ensure_ascii=False)
+        assert "1042817" not in logs
+
+
 def test_api_create_update_validates_codes_and_rrn(client):
+    client.put("/api/settings", json={"mask_rrn": True})
     r = client.post("/api/persons", json={
         "name": "한새롬", "rrn": "9001012345678", "qualifications": ["차상위장애인"], "protection_class": "일반",
         "disability_type": "시각장애", "disability_grade": "심하지 않은 장애", "household_size": 1,
     })
     assert r.status_code == 201, r.text
     p = r.json()
-    assert p["rrn_masked"] == "900101-2******" and p["birth_date"] == "1990-01-01" and p["gender"] == "여"
+    assert p["rrn_display"] == "900101-2******" and p["birth_date"] == "1990-01-01" and p["gender"] == "여"
 
     assert client.post("/api/persons", json={"name": "중복", "rrn": "900101-2345678"}).status_code == 409
     assert client.post("/api/persons", json={"name": "형식", "rrn": "900101"}).status_code == 422

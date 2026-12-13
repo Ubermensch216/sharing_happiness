@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import date
 
 from .. import config
-from ..codes import CATEGORY_LABELS, TYPE_ICONS, mask_rrn
+from ..codes import CATEGORY_LABELS, TYPE_ICONS
 from ..db.models import Allocation, Donor, Person, Request, Resource
 from ..matching import eligibility as el
 from ..matching.context import MatchContext
@@ -24,17 +25,17 @@ def d(v: date | None) -> str | None:
     return v.isoformat() if v else None
 
 
-def person_out(p: Person) -> dict:
-    """주민등록번호는 API 로 원문을 내보내지 않고 항상 뒷자리를 가린 값만 준다."""
+def person_out(p: Person, show_rrn: Callable[[str], str]) -> dict:
+    """show_rrn: 설정(mask_rrn)에 따라 원문 또는 뒷자리를 가린 값을 만드는 함수(settings.rrn_formatter)."""
     return {
         "id": p.id, "name": p.name, "gender": p.gender or "",
         "protection_class": p.protection_class, "district": p.district,
         "birth_year": p.birth_year, "birth_date": d(p.birth_date),
         "household_note": p.household_note, "phone": p.phone, "history_only": p.history_only,
-        "rrn_masked": mask_rrn(p.rrn), "has_rrn": bool(p.rrn),
+        "rrn_display": show_rrn(p.rrn), "has_rrn": bool(p.rrn),
         "qualification": p.qualification or "", "qualifications": list(p.qualifications or []),
         "qualification_class": p.qualification_class or "",
-        "household_size": p.household_size, "head_name": p.head_name or "", "head_rrn_masked": mask_rrn(p.head_rrn),
+        "household_size": p.household_size, "head_name": p.head_name or "", "head_rrn_display": show_rrn(p.head_rrn),
         "relation_to_head": p.relation_to_head or "", "address": p.address or "", "medical_aid": p.medical_aid or "",
         "disability_type": p.disability_type or "", "disability_grade": p.disability_grade or "",
         "mobile": p.mobile or "", "held_qualifications": p.held_qualifications or "",

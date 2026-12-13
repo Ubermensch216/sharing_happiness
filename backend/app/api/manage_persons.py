@@ -16,6 +16,7 @@ from ..matching.context import MatchContext
 from ..services import audit, catalog
 from ..services import roster as roster_svc
 from ..services.roster import ROSTER_DROPPED
+from ..services.settings import rrn_formatter
 from . import serializers as ser
 from .deps import actor, get_db
 from .manage_common import (
@@ -64,7 +65,8 @@ def persons(q: str = "", protection: str = "", district: str = "", gender: str =
         "mobile": Person.mobile, "address": Person.address, "dropped_at": Person.dropped_at,
     }, Person.id)
     rows = db.scalars(stmt.offset((page - 1) * size).limit(size))
-    return page_out(total, [ser.person_out(p) for p in rows], page, size)
+    show_rrn = rrn_formatter(db)
+    return page_out(total, [ser.person_out(p, show_rrn) for p in rows], page, size)
 
 
 @router.get("/persons/{pid}/summary")
@@ -109,7 +111,7 @@ def person_summary(pid: int, month: str | None = None, db: Session = Depends(get
             for m in db.scalars(select(Person).where(Person.head_rrn == p.head_rrn).order_by(Person.birth_date, Person.id))
         ]
     return {
-        "person": ser.person_out(p),
+        "person": ser.person_out(p, rrn_formatter(db)),
         "household": household,
         "month": ctx.month,
         "month_count": ctx.person_month_count(pid),
@@ -126,7 +128,7 @@ def person_create(body: PersonIn, request: HttpRequest, db: Session = Depends(ge
     p = create_person_model(db, body)
     audit.log(db, "person.create", "person", p.id, after=audit_safe(body.model_dump(mode="json")), actor=actor(request))
     db.commit()
-    return ser.person_out(p)
+    return ser.person_out(p, rrn_formatter(db))
 
 
 @router.patch("/persons/{pid}")
@@ -170,7 +172,7 @@ def person_update(pid: int, body: dict, request: HttpRequest, db: Session = Depe
     p.history_only = False
     audit.log(db, "person.update", "person", p.id, before=audit_safe(before), actor=actor(request))
     db.commit()
-    return ser.person_out(p)
+    return ser.person_out(p, rrn_formatter(db))
 
 
 class DropIn(BaseModel):
@@ -189,7 +191,7 @@ def person_drop(pid: int, body: DropIn, request: HttpRequest, db: Session = Depe
     audit.log(db, "person.drop", "person", pid, after={"reason": p.dropped_reason, "drafts_removed": out["drafts_removed"],
                                                        "pending_confirmed": len(out["pending_confirmed"])}, actor=actor(request))
     db.commit()
-    return {"person": ser.person_out(p), **out}
+    return {"person": ser.person_out(p, rrn_formatter(db)), **out}
 
 
 @router.post("/persons/{pid}/restore")
@@ -203,7 +205,7 @@ def person_restore(pid: int, request: HttpRequest, db: Session = Depends(get_db)
     roster_svc.restore_person(p)
     audit.log(db, "person.restore", "person", pid, before=before, actor=actor(request))
     db.commit()
-    return ser.person_out(p)
+    return ser.person_out(p, rrn_formatter(db))
 
 
 @router.delete("/persons/{pid}")

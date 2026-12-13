@@ -14,7 +14,7 @@ describe('대상자 명부 헬퍼', () => {
   })
 
   it('주민번호 칸이 비어 있으면 보내지 않아 기존 값을 유지한다', () => {
-    const f = rosterFormFrom({ qualifications: ['모자가족'], household_size: 3, rrn_masked: '850505-2******' })
+    const f = rosterFormFrom({ qualifications: ['모자가족'], household_size: 3, rrn_display: '850505-2******' })
     expect(f.rrn).toBe('')
     const body = rosterBody(f)
     expect('rrn' in body).toBe(false)

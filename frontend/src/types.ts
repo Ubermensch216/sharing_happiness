@@ -57,6 +57,7 @@ export interface CodeTable {
 export interface Settings {
   cooldown_months: number; cooldown_by_type: Record<string, number>; max_monthly_allocations: number
   weights: Record<string, number>; strategy: number; min_auto_score: number; expiry_soon_days: number
+  mask_rrn: boolean
   district_adjacency: string[][]; backup_keep: number
 }
 
@@ -75,10 +76,10 @@ export interface PersonItem {
   id: number; name: string; gender: string; protection_class: string; district: string
   birth_year: number | null; birth_date: string | null; phone: string; household_note: string; history_only: boolean
   /** 대상자 명부 항목. 주민등록번호는 서버가 뒷자리를 가린 값만 준다. */
-  rrn_masked?: string; has_rrn?: boolean
+  rrn_display?: string; has_rrn?: boolean
   /** qualification 은 ', ' 로 이은 표시용 문자열, qualifications 가 원본 목록. qualification_class 는 서버가 자동 결정 */
   qualification?: string; qualifications?: string[]; qualification_class?: string; household_size?: number | null
-  head_name?: string; head_rrn_masked?: string; relation_to_head?: string; address?: string; medical_aid?: string
+  head_name?: string; head_rrn_display?: string; relation_to_head?: string; address?: string; medical_aid?: string
   disability_type?: string; disability_grade?: string; mobile?: string; held_qualifications?: string
   /** '' = 지원 대상, 'dropped' = 명단 제외(자원 연계 제외) */
   roster_status?: string; dropped_at?: string | null; dropped_reason?: string

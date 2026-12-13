@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..codes import mask_rrn
 from ..db.kv import get_setting, set_setting
 from ..db.models import Setting
 from . import catalog
@@ -22,6 +24,7 @@ DEFAULTS: dict[str, Any] = {
     "expiry_soon_days": 14,               # 유통기한 임박 기준
     "district_adjacency": [],             # [["괴정1동","괴정2동"], ...]
     "backup_keep": 14,
+    "mask_rrn": False,                    # 화면의 주민번호 뒷자리 가리기(감사 로그는 설정과 무관하게 항상 가림)
 }
 
 
@@ -68,9 +71,18 @@ def update_settings(s: Session, patch: dict[str, Any]) -> dict[str, Any]:
             value = {k: int(v) for k, v in value.items()}
         elif key == "district_adjacency":
             value = [[str(a), str(b)] for a, b in value]
+        elif key == "mask_rrn" and not isinstance(value, bool):
+            raise ValueError("mask_rrn 은 true/false 여야 합니다")
         set_setting(s, key, value)
     s.flush()
     return get_settings(s)
+
+
+def rrn_formatter(s: Session) -> Callable[[Any], str]:
+    """화면에 내보낼 주민번호 모양. 마스킹 설정이 켜져 있으면 뒷자리를 가리고, 아니면 원문 그대로."""
+    if get_setting(s, "mask_rrn", DEFAULTS["mask_rrn"]):
+        return mask_rrn
+    return lambda v: str(v) if v else ""
 
 
 def cooldown_for(settings: dict[str, Any], type_code: str) -> int:

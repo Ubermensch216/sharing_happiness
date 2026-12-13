@@ -43,7 +43,7 @@ export function PersonEditor({ p, onClose, onSaved }: { p: Partial<PersonItem>; 
           </section>
           <section>
             <h4 className="mb-2 text-sm font-bold">자격·가구·장애</h4>
-            <RosterFields value={r} onChange={onRoster} codes={codes} rrnMasked={p.rrn_masked} headRrnMasked={p.head_rrn_masked} />
+            <RosterFields value={r} onChange={onRoster} codes={codes} rrnCurrent={p.rrn_display} headRrnCurrent={p.head_rrn_display} />
           </section>
         </div>
         <div className="flex justify-end gap-2">
