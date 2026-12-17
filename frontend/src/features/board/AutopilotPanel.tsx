@@ -30,6 +30,7 @@ export function AutopilotPanel({ month, selectedResource, onDone }: { month: str
   return (
     <section className="card p-3" aria-label="AI 자동 배치">
       <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold"><Icon as={Sparkles} size={16} style={{ color: 'var(--sage)' }} />AI 자동 배치</h3>
+      <p className="mb-2 text-xs" style={{ color: 'var(--muted)' }}>명절 물품처럼 한꺼번에 많이 들어온 자원을 나눌 때 씁니다. 평소에는 자원을 등록하면서 바로 배분하세요.</p>
       <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="대상 유형">
         {allTypes.map(t => (
           <button key={t.code} type="button" aria-pressed={types.includes(t.code)} onClick={() => toggle(t.code)} className="chip"

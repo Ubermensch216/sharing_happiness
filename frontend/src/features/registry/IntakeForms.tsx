@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { api } from '../../api'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, qs } from '../../api'
 import { CategorySelect, useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
 import type { ResourceCardData, TypeCode } from '../../types'
@@ -19,6 +19,11 @@ export function ResourceForm({ onSaved }: { onSaved?: (r: ResourceCardData) => v
   const [text, setText] = useState(''); const [pv, setPv] = useState<ResPreview | null>(null); const [busy, setBusy] = useState(false)
   const [f, setF] = useState({ donor: '', phone: '', addr: '', description: '', type: 'MF' as TypeCode, category: '', qty: 1, price: 0, expires: '', color: '' })
   const fileRef = useRef<HTMLInputElement>(null)
+  // 이 유형을 기다리는 미해결 요청 수 — 기탁을 받으며 바로 판단할 수 있도록
+  const waiting = useQuery({
+    queryKey: ['manage', 'waiting', f.type],
+    queryFn: () => api.get<{ total: number }>(`/api/requests${qs({ status: 'open,matched', type: f.type, page: 1, size: 1 })}`),
+  }).data?.total
   const fill = (p: ResPreview) => {
     setPv(p)
     setF(s => ({ ...s, description: p.description || s.description, type: (p.type || s.type) as TypeCode, category: p.category || '', qty: p.quantity ?? s.qty, expires: p.expires_at || s.expires }))
@@ -68,7 +73,7 @@ export function ResourceForm({ onSaved }: { onSaved?: (r: ResourceCardData) => v
         <h3 className="font-bold">자원 정보</h3>
         <Field label="자원 내용"><input className="input" value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="유형"><select className="input" value={f.type} onChange={e => setF({ ...f, type: e.target.value as TypeCode, category: '' })}>{allTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
+          <Field label="유형" hint={waiting === undefined ? undefined : `이 유형 대기 ${waiting}명`}><select className="input" value={f.type} onChange={e => setF({ ...f, type: e.target.value as TypeCode, category: '' })}>{allTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
           <Field label="세부분류"><CategorySelect codes={codes} type={f.type} value={f.category} onChange={v => setF({ ...f, category: v })} /></Field>
           <Field label="수량"><input className="input" type="number" min={1} value={f.qty} onChange={e => setF({ ...f, qty: Math.max(1, Number(e.target.value)) })} /></Field>
           <Field label="단가(원)"><input className="input" type="number" min={0} value={f.price} onChange={e => setF({ ...f, price: Math.max(0, Number(e.target.value)) })} /></Field>
