@@ -97,7 +97,7 @@ ollama pull bge-m3
 
 ## 4. 주요 화면 및 핵심 기능
 
-화면 맨 위 헤더는 늘 고정되어 있어 어느 화면에서든 다음 항목을 바로 쓸 수 있습니다: **기관 로고·기관명**, **AI 상태 표시등**(초록=준비됨, 깜빡임=분석 중, 회색=규칙 기반만 사용), **주 메뉴 6개**(현황 ┃ 지원 상담 · 매칭 보드 · 배부 현황 ┃ 대상자 · 자원), **배분 월 선택**, **`Ctrl+K` 자연어 명령창**, **AI 검토함**(검토할 건수 배지), **설정(⚙)**.
+화면 맨 위 헤더는 늘 고정되어 있어 어느 화면에서든 다음 항목을 바로 쓸 수 있습니다: **기관 로고·기관명**, **AI 상태 표시등**(초록=준비됨, 깜빡임=분석 중, 회색=규칙 기반만 사용), **주 메뉴 6개**(현황 ┃ 지원 상담 · 매칭 보드 · 배부 현황 ┃ 대상자 · 자원), **AI 검토함**(검토할 건수 배지), **설정(⚙)**. 배분·한도 계산은 늘 **이번 달** 기준이며, 지난달은 `현황`의 월 선택(보고용)과 `배부 현황`의 월 필터(명단 출력)로 봅니다.
 
 ### ① 현황 (대시보드)
 
@@ -140,8 +140,8 @@ ollama pull bge-m3
 세 메뉴 모두 주 메뉴에서 바로 들어갑니다(건수 배지·정렬·검색·페이지 나눔).
 
 - **배부 현황**: 배부완료·취소 처리, 서명받을 배부 명단 엑셀 출력.
-- **대상자**: 성별 필터, 생년월일, **최근 배부(일자·품명)**, 빠른 `+ 요청`. 최근 배부를 누르면 받은 전체 내역을 팝업으로 봅니다.
-- **자원**: **기탁일**, **배부 상태**(미배부·배부 중·전달 대기·배부 완료)와 `받은 사람 N명`(누르면 받은 대상자 목록 팝업), 색상 태그, 문장이나 사진으로 AI 등록, 수정. 등록할 때 **이 유형을 기다리는 인원**이 보이고, 저장하면 **받을 사람 고르기** 창이 바로 열려 그 자리에서 배부를 확정합니다(입고 즉시 배분). 이미 등록된 자원은 목록의 `배분` 버튼으로 엽니다.
+- **대상자**: 성별 필터, 생년월일, **배부 내역**(최근 일자·품명, 정렬 가능), 빠른 `+ 요청`. 배부 내역을 누르면 받은 전체 내역을 팝업으로 보고, 품명을 펼쳐 자원 정보를 확인하거나 자원 관리 창으로 이동합니다.
+- **자원**: **기탁일**, **배부 현황** 한 칸(상태 아이콘 미배부·배부 중·전달 대기·배부 완료 + 배부/전체 수량 + 전달·전달 대기 막대 + 받은 사람 버튼: 누르면 받은 대상자 목록 팝업, 이름을 펼쳐 정보 확인 · 대상자 관리 창으로 이동), 색상 태그, 문장이나 사진으로 AI 등록, 수정. 등록할 때 **이 유형을 기다리는 인원**이 보이고, 저장하면 **받을 사람 고르기** 창이 바로 열려 그 자리에서 배부를 확정합니다(입고 즉시 배분). 이미 등록된 자원은 목록의 `배분` 버튼으로 엽니다.
 - **엑셀 가져오기**(세 화면의 버튼): 기존 엑셀(대상자·자원·배부)을 끌어다 놓으면 한 번에 들어옵니다. 열 이름이 다르면 **열 이름 확인 창**에서 AI와 규칙이 추천한 연결을 검토할 수 있습니다. 이미 있는 행은 자동으로 건너뛰고, 가져오기 직전에 DB를 백업합니다. 끝나면 연결률·동명이인 후보·분류 불일치 의심 항목을 담은 **이관 리포트**를 보여 줍니다.
 
 ### ⑤ AI 검토함
@@ -153,18 +153,14 @@ ollama pull bge-m3
 - AI 분석 신뢰도가 60% 미만이거나, 등록된 분류와 실제 자원·요청 내용이 어긋나 보이는 항목만 모아 보여 줍니다.
 - **AI는 원본 데이터를 마음대로 바꾸지 않습니다.** 담당자가 내용을 비교하고 **[AI 제안 적용]** 또는 **[원본 유지]** 를 골라야만 반영됩니다.
 
-### ⑥ 설정 (매칭 기준 · 기준 정보 · 시스템)
+### ⑥ 설정 (매칭 기준 · 기준 정보 · 시스템 · 업데이트)
 
 ![설정](docs/screenshots/06-settings.png)
 
 - **매칭 기준**: 점수 요소 5개의 가중치 슬라이더(긴급 우선 / 균형 / 공평 분배 프리셋), 기본 쿨다운과 유형별 쿨다운, 한 사람당 월 최대 배부 건수, 자동 배치 최소 점수, 유통기한 임박 기준일을 정합니다.
 - **기준 정보**: 기관 사정에 맞게 **자원 유형·세부분류(이름·짧은 이름·아이콘)**, **보호구분과 취약도 점수**, **행정동과 인접 행정동 표**를 추가·수정·삭제할 수 있습니다.
 - **시스템**: 헤더에 보일 **기관 로고(아이콘)·기관명**, 라이트/다크 테마, 글자 크기(3단계), 완료 축하 효과를 설정합니다. Ollama와 AI 작업 대기열 상태 확인, **전체 재분석**, **지금 백업**과 백업 목록, **감사 로그** 조회도 여기서 합니다.
-
-### ⑦ 자연어 명령창 (`Ctrl+K`)
-
-- 어느 화면에서든 `Ctrl+K`를 누르거나 위쪽 **`무엇을 도와드릴까요?`** 버튼을 누르고, 하고 싶은 일을 말하듯 적으세요. (예: *"이번 달 쌀은 기초수급 어르신 먼저"*, *"자동 배치 해줘"*)
-- AI가 알아들은 내용을 필터·가중치·자동 배치 변경 칩으로 먼저 보여 주고, 담당자가 **[적용]** 을 눌러야 실행합니다.
+- **업데이트**: **[업데이트 확인]** 을 누르면 GitHub 저장소(`main`)의 새 변경 내용과 **업데이트 후 재실행이 필요한지**를 먼저 보여 주고, **[지금 업데이트]** 로 적용합니다. 서버 코드나 패키지가 바뀌면 재실행을, 화면만 바뀌면 새로고침을 안내합니다. 적용 직전에 DB를 백업하고, 실패하면 이전 버전으로 되돌립니다. *(`git clone` 으로 받은 설치본에서, 서버 PC에서만 쓸 수 있습니다. 비공개 저장소이므로 그 PC에 GitHub 로그인이 되어 있어야 하고, 화면이 바뀐 업데이트에는 Node.js가 필요합니다.)*
 
 ---
 
@@ -246,10 +242,10 @@ backend/app/
   api/        board · manage(persons/requests/resources/allocations) · catalog · branding · data_io · ai_routes · system · serializers
   db/         models · session · migrations · kv
 frontend/src/
-  components/ ui(공용 컨트롤·Gauge·QtyStepper·StepBadge) · PersonFields · Explain · OverrideDialog · CommandPalette · icons · Toasts · ErrorBoundary
+  components/ ui(공용 컨트롤·Gauge·QtyStepper·StepBadge) · PersonFields · Explain · OverrideDialog · icons · Toasts · ErrorBoundary
   features/   dashboard · intake(PersonPanel·PersonSummaryCard·RequestComposer·ResourceMatcher·MatchResourceCard·IntakeDock)
               board(BoardPage·BoardFilters·DeckCard·PersonCard·Tray·AutopilotPanel·StickerDialog)
-              registry(RegistryPage·RegistryEditors·RegistryTables·IntakeForms) · review · settings(RulesPanel·CatalogPanel·SystemPanel)
+              registry(RegistryPage·RegistryEditors·RegistryTables·IntakeForms) · review · settings(RulesPanel·CatalogPanel·SystemPanel·UpdatePanel)
 scripts/      setup.ps1(설치·복구) · start.ps1(실행, -Lan) · load_demo_data.ps1 · common.ps1(공용 함수)
               ※ 루트의 *.bat 은 이 스크립트를 부르는 ASCII 전용 실행 파일(CRLF). .ps1 은 UTF-8(BOM) 으로 저장
 docs/         USER_GUIDE.md · BUILD_PLAN.md · IMPLEMENTATION_PLAN.md · screenshots/

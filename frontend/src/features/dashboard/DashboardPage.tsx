@@ -54,14 +54,23 @@ function DashboardSkeleton() {
 export default function DashboardPage() {
   const ui = useUi()
   const [allotId, setAllotId] = useState<number | null>(null)   // 경고에서 바로 배분
-  const q = useQuery({ queryKey: ['dashboard', ui.month], queryFn: () => api.get<Dash>(`/api/dashboard${qs({ month: ui.month })}`) })
+  // 현황은 지난달 보고서도 볼 수 있도록 화면 안에서만 월을 고른다(배분은 늘 이번 달)
+  const [viewMonth, setViewMonth] = useState(ui.month)
+  const q = useQuery({ queryKey: ['dashboard', viewMonth], queryFn: () => api.get<Dash>(`/api/dashboard${qs({ month: viewMonth })}`) })
   const d = q.data
   if (!d) return <DashboardSkeleton />
   const max = Math.max(1, ...d.demand_supply.flatMap(x => [x.open_requests, x.stock]))
   return (
     <div className="space-y-4">
       <section className="card p-4" aria-label="이번 달 브리핑">
-        <SectionTitle icon={ClipboardList} title={`${d.month} 브리핑`} className="mb-3" />
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <SectionTitle icon={ClipboardList} title={viewMonth === ui.month ? '이번 달 브리핑' : `${d.month} 브리핑`} />
+          <div className="flex items-center gap-2">
+            {viewMonth !== ui.month && <button type="button" className="btn btn-sm" onClick={() => setViewMonth(ui.month)}>이번 달로</button>}
+            <input type="month" className="input !min-h-8 !w-auto !py-1 text-sm" aria-label="현황을 볼 달" title="다른 달의 현황 보기"
+              value={viewMonth} max={ui.month} onChange={e => e.target.value && setViewMonth(e.target.value)} />
+          </div>
+        </div>
         <ul className="space-y-1 text-sm">{d.briefing.lines.map((l, i) => <li key={i} className="flex gap-2"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'var(--sage)' }} />{l}</li>)}</ul>
       </section>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">

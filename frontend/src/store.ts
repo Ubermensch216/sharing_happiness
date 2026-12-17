@@ -4,7 +4,7 @@ import type { TypeCode } from './types'
 type Theme = 'light' | 'dark'
 export type Page = 'dashboard' | 'intake' | 'board' | 'allocations' | 'persons' | 'resources' | 'import' | 'review' | 'settings'
 export type IntakeTab = 'new' | 'requests'
-export interface RegistryFilter { q?: string; status?: string; month?: string; type?: TypeCode | ''; onlyFree?: boolean }
+export interface RegistryFilter { q?: string; status?: string; month?: string; type?: TypeCode | ''; onlyFree?: boolean; editPersonId?: number; editResourceId?: number }
 export interface IntakePersonSeed { id: number; name: string; gender?: string; district: string; protection_class: string; birth_date?: string | null; phone?: string; household_note?: string }
 export interface Toast { id: number; kind: 'info' | 'ok' | 'error'; text: string }
 
@@ -31,7 +31,6 @@ interface UiState {
   accepted: number[]           // 사용자가 수락한 AI 제안 초안 id
   strategy: number
   toasts: Toast[]
-  paletteOpen: boolean
   set: (p: Partial<UiState>) => void
   openImport: () => void
   toast: (kind: Toast['kind'], text: string) => void
@@ -41,7 +40,11 @@ interface UiState {
 }
 
 let toastId = 1
-const thisMonth = () => new Date().toISOString().slice(0, 7)
+/** 이번 달(YYYY-MM, 컴퓨터 현지 시각 기준). 배분·한도 계산은 항상 이번 달로 한다. */
+export const thisMonth = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
 
 export const useUi = create<UiState>((set, get) => ({
   page: 'board',
@@ -59,7 +62,6 @@ export const useUi = create<UiState>((set, get) => ({
   accepted: [],
   strategy: 0.5,
   toasts: [],
-  paletteOpen: false,
   set: (p) => {
     set(p)
     const s = get()

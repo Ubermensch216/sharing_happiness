@@ -12,7 +12,7 @@ export {
   Sparkles, TriangleAlert, Lock, Check, X, Undo2, Redo2, Moon, Sun, CircleCheck, Search, Leaf,
   ClipboardPen, Settings, ClipboardList, ClipboardCheck, Hourglass, Package, Users, Truck,
   Trash2, Camera, Bot, PartyPopper, User, UserPlus, UserCheck, ArrowLeft, ArrowRight, RotateCcw, Phone, History, Zap,
-  Columns3, CalendarClock, Minus, Plus, Download, Printer, Circle, Clock,
+  Columns3, CalendarClock, Minus, Plus, Download, Printer, Circle, CircleDashed, CircleDot, Clock,
   Pencil, SlidersHorizontal, Database, Server, ChevronUp, ChevronDown, ArrowUpDown,
   ChevronRight, Inbox, Receipt, ChartColumn, ThumbsUp, PackageCheck,
 } from 'lucide-react'

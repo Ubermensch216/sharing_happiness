@@ -1,4 +1,4 @@
-"""보조 AI 기능: 추천 사유(설명) 생성, 자연어 명령 해석(도구 호출), 엑셀 헤더 매핑 제안."""
+"""보조 AI 기능: 추천 사유(설명) 생성, 엑셀 헤더 매핑 제안."""
 from __future__ import annotations
 
 import re
@@ -6,11 +6,10 @@ import re
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..codes import PROTECTION_CLASSES, TYPES, VULNERABILITY_TAGS
 from ..db.models import ExplanationCache
 from ..matching.context import MatchContext
 from ..matching.engine import evaluate_pair
-from . import explain, fallback_rules, prompts
+from . import explain, prompts
 from .ollama_client import OllamaClient
 
 
@@ -60,171 +59,6 @@ async def explain_llm(s: Session, request_id: int, resource_id: int, client: Oll
     s.add(ExplanationCache(key=key, text=text, source="llm"))
     s.flush()
     return text
-
-
-# ---------------- 자연어 명령 ----------------
-_TYPE_ENUM = list(TYPES)
-_WEIGHT_PROPS = {k: {"type": "number", "minimum": 0, "maximum": 1} for k in ("need", "urgency", "vulnerability", "fairness", "proximity")}
-_ARG_KEYS = {
-    "set_filter": ("type", "protection_class", "tag", "text"),
-    "set_strategy": ("value",),
-    "run_autopilot": ("types", "strategy"),
-    "find_people": ("query",), "find_resources": ("query",),
-    "set_weights": tuple(_WEIGHT_PROPS),
-}
-ALLOWED_TOOLS = set(_ARG_KEYS)
-
-
-def validate_action(name: str, args: dict) -> dict | None:
-    """화이트리스트 도구만, 인자는 스키마 범위로 정제. 잘못되면 None."""
-    if name not in ALLOWED_TOOLS or not isinstance(args, dict):
-        return None
-    a: dict = {}
-    if name == "set_filter":
-        if args.get("type") in TYPES:
-            a["type"] = args["type"]
-        if args.get("protection_class") in PROTECTION_CLASSES:
-            a["protection_class"] = args["protection_class"]
-        if args.get("tag") in VULNERABILITY_TAGS:
-            a["tag"] = args["tag"]
-        if isinstance(args.get("text"), str) and args["text"].strip():
-            a["text"] = args["text"].strip()[:40]
-    elif name == "set_weights":
-        for k in _WEIGHT_PROPS:
-            try:
-                if k in args:
-                    a[k] = min(1.0, max(0.0, float(args[k])))
-            except (TypeError, ValueError):
-                pass
-    elif name == "set_strategy":
-        try:
-            a["value"] = min(1.0, max(0.0, float(args["value"])))
-        except (KeyError, TypeError, ValueError):
-            return None
-    elif name == "run_autopilot":
-        if isinstance(args.get("types"), list):
-            a["types"] = [t for t in args["types"] if t in TYPES]
-        try:
-            if "strategy" in args:
-                a["strategy"] = min(1.0, max(0.0, float(args["strategy"])))
-        except (TypeError, ValueError):
-            pass
-    else:  # find_*
-        q = str(args.get("query", "")).strip()
-        if not q:
-            return None
-        a["query"] = q[:60]
-    return {"tool": name, "args": a, "label": action_label(name, a)}
-
-
-def action_label(name: str, a: dict) -> str:
-    if name == "set_filter":
-        parts = [TYPES[a["type"]] if "type" in a else None, a.get("protection_class"), a.get("tag"), a.get("text")]
-        return "필터: " + ", ".join(p for p in parts if p) if any(parts) else "필터 해제"
-    if name == "set_weights":
-        return "가중치: " + ", ".join(f"{k} {v:.2f}" for k, v in a.items())
-    if name == "set_strategy":
-        return f"전략: {'공평 분배' if a['value'] > 0.5 else '긴급 우선' if a['value'] < 0.5 else '균형'} ({a['value']:.2f})"
-    if name == "run_autopilot":
-        return "AI 자동 배치 실행" + (f" ({', '.join(TYPES[t] for t in a['types'])})" if a.get("types") else "")
-    return f"{'사람' if name == 'find_people' else '자원'} 검색: {a['query']}"
-
-
-def rule_command(text: str) -> list[dict]:
-    """LLM 없이 처리 가능한 단순 명령 폴백."""
-    t = text.strip()
-    actions: list[dict] = []
-
-    def add(name: str, args: dict) -> None:
-        v = validate_action(name, args)
-        if v:
-            actions.append(v)
-    flt: dict = {}
-    for p in PROTECTION_CLASSES:
-        if p in t:
-            flt["protection_class"] = p
-    for tag in VULNERABILITY_TAGS:
-        if tag in t:
-            flt["tag"] = tag
-    cat = fallback_rules.infer_category(t)
-    if cat:
-        flt["type"] = cat.split("_")[0]
-    if flt:
-        add("set_filter", flt)
-    if any(k in t for k in ("공평", "골고루", "고르게")):
-        add("set_strategy", {"value": 1.0})
-    elif any(k in t for k in ("긴급 우선", "급한", "시급")):
-        add("set_strategy", {"value": 0.0})
-    if any(k in t for k in ("자동 배치", "자동배치", "배치해", "알아서")):
-        add("run_autopilot", {"types": [flt["type"]]} if "type" in flt else {})
-    return actions
-
-
-def command_schema() -> dict:
-    """명령 해석용 JSON Schema. 도구 이름과 모든 인자를 enum 으로 묶어 소형 모델의 형식 이탈을 막는다
-    (gemma4:e2b 는 네이티브 tool calling 에서 인자를 비우거나 조건을 빠뜨리는 일이 있어 구조화 출력이 더 안정적이었다)."""
-    props = {
-        "tool": {"type": "string", "enum": sorted(ALLOWED_TOOLS)},
-        "type": {"type": "string", "enum": ["", *TYPES]},
-        "protection_class": {"type": "string", "enum": ["", *PROTECTION_CLASSES]},
-        "tag": {"type": "string", "enum": ["", *VULNERABILITY_TAGS]},
-        "text": {"type": "string"}, "query": {"type": "string"},
-        "value": {"type": "number", "minimum": 0, "maximum": 1},
-        "types": {"type": "array", "items": {"type": "string", "enum": _TYPE_ENUM}},
-        **{k: {"type": "number", "minimum": 0, "maximum": 1} for k in _WEIGHT_PROPS},
-    }
-    return {"type": "object", "properties": {
-        "actions": {"type": "array", "maxItems": 6, "items": {"type": "object", "properties": props, "required": ["tool"]}},
-        "message": {"type": "string"}}, "required": ["actions", "message"]}
-
-
-def actions_from_structured(raw: dict) -> list[dict]:
-    """구조화 출력 → 검증된 액션. 비어 있는 값은 버리고, 쓸모없는 액션(빈 필터 등)은 제외한다."""
-    out: list[dict] = []
-    for a in (raw.get("actions") or [])[:6]:
-        if not isinstance(a, dict) or a.get("tool") not in _ARG_KEYS:
-            continue
-        tool = a["tool"]
-        args: dict = {}
-        for k in _ARG_KEYS[tool]:
-            src = "value" if (tool == "run_autopilot" and k == "strategy") else k
-            v = a.get(src)
-            if v in ("", None, []):
-                continue
-            args[k] = v
-        v = validate_action(tool, args)
-        if v is None:
-            continue
-        if tool == "set_filter" and not v["args"]:      # 인자가 없는 필터 = 사용자 필터를 지워 버리는 동작 → 제안하지 않음
-            continue
-        if tool == "set_weights" and not v["args"]:
-            continue
-        if tool == "set_filter":                        # 필터는 화면에 하나만 적용되므로 여러 개면 병합(뒤의 값이 우선)
-            prev = next((x for x in out if x["tool"] == "set_filter"), None)
-            if prev:
-                prev["args"].update(v["args"])
-                prev["label"] = action_label("set_filter", prev["args"])
-                continue
-        out.append(v)
-    return out
-
-
-async def interpret_command(client: OllamaClient | None, text: str) -> dict:
-    if client is not None and config.AI_ENABLED:
-        try:
-            raw = await client.chat_json(
-                [{"role": "system", "content": prompts.load("command_v1")}, {"role": "user", "content": f"명령: {text}"}],
-                command_schema(), timeout=60)
-            actions = actions_from_structured(raw)
-            if actions:
-                return {"source": "llm", "actions": actions, "message": ""}
-            if raw.get("message"):
-                return {"source": "llm", "actions": [], "message": str(raw["message"])[:200]}
-        except Exception:  # noqa: BLE001 - 어떤 LLM 실패도 규칙 폴백
-            pass
-    actions = rule_command(text)
-    return {"source": "rules", "actions": actions,
-            "message": "" if actions else "이해하지 못했습니다. 예: '이번 달 쌀은 기초수급 어르신 먼저', '자동 배치 해줘'"}
 
 
 # ---------------- 엑셀 헤더 매핑 제안 ----------------

@@ -115,10 +115,6 @@ textarea.input { padding: .6rem .75rem; }
 .toolbar select.input { flex: none; width: 9rem; }
 .toolbar-actions { display: flex; flex: none; align-items: center; gap: .5rem; margin-left: auto; }
 /* 헤더 월 선택: 세이지 색 글씨만. 클릭 시 달력이 열리고 호버 시 밑줄 표시 */
-.month-picker { font-size: 1.35rem; font-weight: 800; letter-spacing: -.01em; line-height: 1.25; width: auto; cursor: pointer;
-  padding: 0; border: 0; background: transparent; color: var(--sage); text-decoration-thickness: 2px; text-underline-offset: 4px; }
-.month-picker:hover { text-decoration: underline; }
-.month-picker::-webkit-calendar-picker-indicator { display: none; }
 .chip { display: inline-flex; align-items: center; gap: .25rem; border-radius: 999px; padding: .1rem .55rem; font-size: .78rem; font-weight: 600; background: var(--surface-2); border: 1px solid var(--line); white-space: nowrap; }
 
 /* 사람 카드 적합도 발광: --g 는 0~1 */

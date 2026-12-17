@@ -3,7 +3,7 @@ import { api, won } from '../../api'
 import { STATUS_LABEL, colorVar, resourceCode } from '../../design/tokens'
 import type { AllocationData, PersonCardData, PersonItem, ResourceCardData } from '../../types'
 import { ProtChip, QualChips, TypeChip, calcAge } from '../../components/ui'
-import { Icon, TypeIcon, Plus, TriangleAlert, ChevronUp, ChevronDown, ArrowUpDown } from '../../components/icons'
+import { Icon, TypeIcon, Plus, TriangleAlert, ChevronUp, ChevronDown, ArrowUpDown, CircleCheck, CircleDashed, CircleDot, Truck, Users, type LucideIcon } from '../../components/icons'
 
 const SOURCE_LABEL: Record<string, string> = { manual: '수동 배정', ai: 'AI 자동', ai_modified: 'AI 수정', import: '엑셀 이관' }
 const AI_STATUS_LABEL: Record<string, string> = { done: 'AI 완료', fallback: '규칙 분석', none: '미분석', pending: '분석 대기', failed: '분석 오류' }
@@ -55,7 +55,7 @@ export function PersonsTable({ items, onRequest, onEdit, onHistory, ...c }: Comm
   return (
     <Table {...c} cols={[
       { label: '이름', sort: 'name' }, { label: '성별', sort: 'gender' }, { label: '생년월일', sort: 'birth_date' },
-      { label: '보호구분·자격분류·자격명', sort: 'qualification_class' }, { label: '관리행정동', sort: 'district' }, '최근 배부',
+      { label: '보호구분·자격분류·자격명', sort: 'qualification_class' }, { label: '관리행정동', sort: 'district' }, { label: '배부 내역', sort: 'last_allocation' },
       '가구원(관계)', { label: '가구원수', sort: 'household_size' },
       { label: '장애', sort: 'disability_type' }, { label: '연락처', sort: 'mobile' }, { label: '메모', sort: 'household_note' }, '',
     ]}>
@@ -156,13 +156,44 @@ export function RequestsTable({ items, ...c }: CommonProps & { items: (PersonCar
 }
 
 /** 배부 완료 여부: 미배부 / 배부 중 / 전달 대기 / 배부 완료 */
-function allotState(r: ResourceCardData): { label: string; color?: string; title: string } {
+function allotState(r: ResourceCardData): { label: string; icon: LucideIcon; color: string; title: string } {
   const delivered = r.qty_delivered ?? 0
   const waiting = r.qty_allocated - delivered
-  if (r.qty_allocated === 0) return { label: '미배부', color: 'var(--muted)', title: '아직 아무에게도 배부되지 않았습니다' }
-  if (r.qty_remaining > 0) return { label: '배부 중', title: `${r.qty_allocated}/${r.qty_total} 배부, ${r.qty_remaining} 남음` }
-  if (waiting > 0) return { label: '전달 대기', color: 'var(--warn)', title: `모두 배정했고 ${waiting}개는 아직 전달 전(배부완료 처리 전)입니다` }
-  return { label: '배부 완료', color: 'var(--sage)', title: '전량 배부완료 처리되었습니다' }
+  if (r.qty_allocated === 0) return { label: '미배부', icon: CircleDashed, color: 'var(--muted)', title: '아직 아무에게도 배부되지 않았습니다' }
+  if (r.qty_remaining > 0) return { label: '배부 중', icon: CircleDot, color: 'var(--c-sky)', title: `${r.qty_allocated}/${r.qty_total} 배부, ${r.qty_remaining} 남음` }
+  if (waiting > 0) return { label: '전달 대기', icon: Truck, color: 'var(--warn)', title: `모두 배정했고 ${waiting}개는 아직 전달 전(배부완료 처리 전)입니다` }
+  return { label: '배부 완료', icon: CircleCheck, color: 'var(--sage)', title: '전량 배부완료 처리되었습니다' }
+}
+
+/** 수량과 배부 상태를 한 칸에: 상태 아이콘 · 배부/전체 · 받은 사람 버튼, 아래에 전달·전달 대기·남은 수량 막대 */
+function AllotCell({ r, onHistory }: { r: ResourceCardData; onHistory: (r: ResourceCardData) => void }) {
+  const st = allotState(r)
+  const total = Math.max(1, r.qty_total)
+  const delivered = Math.min(r.qty_delivered ?? 0, r.qty_allocated)
+  const waiting = r.qty_allocated - delivered
+  const pct = (n: number) => `${(n / total) * 100}%`
+  const parts = [delivered > 0 && `전달 ${delivered}`, waiting > 0 && `전달 대기 ${waiting}`, `남은 ${r.qty_remaining}`].filter(Boolean).join(' · ')
+  return (
+    <div className="flex min-w-36 items-center gap-2" title={`${st.label} · ${parts}`}>
+      <span role="img" aria-label={st.label} className="grid h-7 w-7 shrink-0 place-items-center rounded-full"
+        style={{ color: st.color, background: `color-mix(in srgb, ${st.color} 14%, transparent)` }}><Icon as={st.icon} size={16} /></span>
+      <div className="min-w-0 flex-1">
+        <div className="num flex items-baseline gap-1 whitespace-nowrap text-sm leading-tight">
+          <b>{r.qty_allocated}</b><span className="text-xs" style={{ color: 'var(--muted)' }}>/ {r.qty_total}</span>
+        </div>
+        <div role="img" aria-label={parts} className="mt-1 flex h-1.5 w-full overflow-hidden rounded-full" style={{ background: 'var(--line)' }}>
+          {delivered > 0 && <span style={{ width: pct(delivered), background: 'var(--sage)' }} />}
+          {waiting > 0 && <span style={{ width: pct(waiting), background: 'var(--warn)' }} />}
+        </div>
+      </div>
+      {(r.recipients ?? 0) > 0 ? (
+        <button type="button" className="btn btn-sm shrink-0 !min-h-7 gap-1 !px-1.5 text-xs" style={{ color: 'var(--sage)' }}
+          aria-label={`받은 사람 ${r.recipients}명 보기`} title={`받은 사람 ${r.recipients}명 보기`} onClick={() => onHistory(r)}>
+          <Icon as={Users} size={14} /><span className="num">{r.recipients}</span>
+        </button>
+      ) : <span aria-hidden className="w-[2.6rem] shrink-0" />}
+    </div>
+  )
 }
 
 export function ResourcesTable({ items, onEdit, onAllot, onHistory, ...c }: CommonProps & {
@@ -171,7 +202,7 @@ export function ResourcesTable({ items, onEdit, onAllot, onHistory, ...c }: Comm
   return (
     <Table {...c} cols={[
       { label: 'ID', sort: 'id' }, { label: '자원명', sort: 'description' },
-      { label: '기탁자', sort: 'donor' }, { label: '기탁일', sort: 'donated_at' }, { label: '수량(배부/전체)', sort: 'qty' }, '배부 상태',
+      { label: '기탁자', sort: 'donor' }, { label: '기탁일', sort: 'donated_at' }, { label: '배부 현황', sort: 'qty' },
       { label: '유형', sort: 'type' }, { label: '분류', sort: 'category' },
       { label: '유통기한', sort: 'expires_at' }, '',
     ]}>
@@ -184,15 +215,7 @@ export function ResourcesTable({ items, onEdit, onAllot, onHistory, ...c }: Comm
           <td className="font-semibold">{r.description}{r.review_reason && !r.reviewed && <span className="chip ml-1" style={{ color: 'var(--warn)' }} title={r.review_reason}>검토</span>}</td>
           <td>{r.donor?.name ?? '-'}</td>
           <td className="whitespace-nowrap">{r.donated_at ?? '-'}</td>
-          <td>{r.qty_allocated} / {r.qty_total}</td>
-          <td className="whitespace-nowrap">{(() => {
-            const st = allotState(r)
-            return <>
-              <span className="chip" style={{ color: st.color, borderColor: st.color }} title={st.title}>{st.label}</span>
-              {(r.recipients ?? 0) > 0 && <button type="button" className="ml-1.5 cursor-pointer text-xs font-semibold hover:underline" style={{ color: 'var(--sage)' }}
-                title="이 자원을 받은 대상자 보기" onClick={() => onHistory(r)}>받은 사람 {r.recipients}명</button>}
-            </>
-          })()}</td>
+          <td><AllotCell r={r} onHistory={onHistory} /></td>
           <td><TypeChip type={r.type} /></td>
           <td>{r.category_label}</td>
           <td>{r.expires_at ?? '-'}</td>

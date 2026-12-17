@@ -534,6 +534,16 @@ def test_lists_show_allocation_history(loaded):
     assert loaded.get("/api/resources", params={"sort": "donated_at", "order": "desc"}).status_code == 200
 
 
+def test_persons_sort_by_last_allocation(loaded):
+    """'배부 내역' 열 정렬: 최근 배부일 순, 배부가 없는 사람은 방향과 무관하게 뒤."""
+    for order in ("asc", "desc"):
+        items = loaded.get("/api/persons", params={"sort": "last_allocation", "order": order, "size": 500}).json()["items"]
+        dates = [p["last_allocation"]["date"] if p["last_allocation"] else None for p in items]
+        have = [x for x in dates if x]
+        assert have and have == sorted(have, reverse=order == "desc")
+        assert dates == have + [None] * (len(dates) - len(have))
+
+
 def test_dashboard_stale_stock(client):
     """들어온 지 stale_stock_days 이상 남은 자원만 경고하고, 다 나간 자원은 빼다."""
     from datetime import timedelta

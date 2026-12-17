@@ -1,13 +1,12 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
-import { useUi, type Page } from './store'
+import { thisMonth, useUi, type Page } from './store'
 import { useServerEvents } from './lib/sse'
 import { Toasts } from './components/Toasts'
 import { logout } from './features/auth/AuthGate'
-import { CommandPalette } from './components/CommandPalette'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { Icon, Bot, Leaf, Search, Settings } from './components/icons'
+import { Icon, Bot, Leaf, Settings } from './components/icons'
 import type { AiStatus, Board, Branding } from './types'
 
 const BoardPage = lazy(() => import('./features/board/BoardPage'))
@@ -46,6 +45,13 @@ function Confetti() {
 export default function App() {
   const ui = useUi()
   useServerEvents()
+  // 배분 월은 고르지 않고 늘 이번 달. 앱을 켜 둔 채 달이 바뀌면 다시 돌아올 때 맞춘다.
+  useEffect(() => {
+    const sync = () => { const m = thisMonth(); if (useUi.getState().month !== m) ui.set({ month: m }) }
+    const id = window.setInterval(sync, 60_000)
+    document.addEventListener('visibilitychange', sync)
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', sync) }
+  }, [ui])
   const board = useQuery({ queryKey: ['board', ui.month], queryFn: () => api.get<Board>(`/api/board?month=${ui.month}`) })
   const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<AiStatus>('/api/ai/status'), refetchInterval: 10000 })
   const queue = useQuery({ queryKey: ['ai-queue'], queryFn: () => Promise.resolve(null as any), enabled: false, initialData: ai.data?.queue })
@@ -59,11 +65,6 @@ export default function App() {
 
   useEffect(() => { document.documentElement.dataset.theme = ui.theme }, [ui.theme])
   useEffect(() => { document.documentElement.dataset.scale = String(ui.fontScale) }, [ui.fontScale])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); ui.set({ paletteOpen: true }) } }
-    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
-  }, [ui])
-
   const pct = board.data?.progress.percent ?? 0
   const activeNav = ui.page === 'import' ? ui.importFrom : ui.page
   const reviewCount = review.data?.count ?? 0
@@ -113,11 +114,7 @@ export default function App() {
             ))}
           </nav>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-            <input type="month" className="month-picker" aria-label="배분 월 선택" title="클릭해서 다른 달을 선택" value={ui.month}
-              onClick={e => { try { e.currentTarget.showPicker?.() } catch { /* 사용자 동작이 아니면 무시 */ } }}
-              onChange={e => e.target.value && ui.set({ month: e.target.value })} />
-            <button className="btn btn-sm" onClick={() => ui.set({ paletteOpen: true })} aria-label="명령창 열기 (Ctrl+K)"><Icon as={Search} size={16} /><span className="hidden sm:inline">무엇을 도와드릴까요?</span> <kbd className="chip">Ctrl+K</kbd></button>
-            <button className="btn btn-sm" onClick={() => logout()} title="로그아웃하고 로그인 화면으로 돌아갑니다">잠그기</button>
+            <button className="btn btn-sm" onClick={() => logout()} title="로그아웃하고 로그인 화면으로 돌아갑니다">로그아웃</button>
             <button className="btn btn-sm" title="AI 검토함" aria-label={reviewCount ? `AI 검토함, 검토할 항목 ${reviewCount}건` : 'AI 검토함'}
               aria-current={ui.page === 'review' ? 'page' : undefined} onClick={() => ui.set({ page: 'review' })}
               style={ui.page === 'review' ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}>
@@ -147,7 +144,6 @@ export default function App() {
           </Suspense>
         </ErrorBoundary>
       </main>
-      <CommandPalette />
       <Toasts />
       {party && <Confetti />}
     </div>

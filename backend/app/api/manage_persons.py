@@ -73,6 +73,9 @@ def persons(q: str = "", protection: str = "", district: str = "", gender: str =
         "head_name": Person.head_name, "relation_to_head": Person.relation_to_head,
         "disability_type": Person.disability_type, "disability_grade": Person.disability_grade,
         "mobile": Person.mobile, "address": Person.address, "dropped_at": Person.dropped_at,
+        "last_allocation": select(func.max(func.coalesce(Allocation.allocate_date, func.date(Allocation.confirmed_at), Allocation.month)))
+                           .where(Allocation.person_id == Person.id, Allocation.status.in_(DONE))
+                           .correlate(Person).scalar_subquery(),
     }, Person.id)
     rows = list(db.scalars(stmt.offset((page - 1) * size).limit(size)))
     show_rrn = rrn_formatter(db)

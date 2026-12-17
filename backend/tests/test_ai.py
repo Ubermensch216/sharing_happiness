@@ -19,7 +19,6 @@ class FakeClient:
         self.request_response = None     # dict | Exception | None(기본 응답)
         self.resource_response = None
         self.text_response = "기초수급 대상자로 최근 수혜가 적습니다."
-        self.command_response = None     # dict | Exception | None
         self.fail_embed = False
         self.calls = []
 
@@ -28,10 +27,6 @@ class FakeClient:
 
     async def chat_json(self, messages, schema, timeout=None, images=None):
         self.calls.append("json")
-        if "actions" in schema["properties"]:           # 자연어 명령 해석
-            if isinstance(self.command_response, Exception):
-                raise self.command_response
-            return self.command_response if self.command_response is not None else {"actions": [], "message": "이해하지 못했습니다"}
         resp = self.request_response if "needs" in schema["properties"] else self.resource_response
         if isinstance(resp, Exception):
             raise resp
@@ -258,54 +253,6 @@ async def test_explain_llm_rejects_invented_numbers_and_errors(session):
     assert assist.get_explanation(session, r.id, res.id)["source"] == "rule"
     c.text_response = OllamaUnavailable("down")
     assert await assist.explain_llm(session, r.id, res.id, c) is None
-
-
-# ---------------- 자연어 명령 ----------------
-def test_command_schema_forces_whitelist_and_enums():
-    s = assist.command_schema()
-    item = s["properties"]["actions"]["items"]["properties"]
-    assert set(item["tool"]["enum"]) == {"set_filter", "set_weights", "set_strategy", "run_autopilot", "find_people", "find_resources"}
-    assert "MF" in item["type"]["enum"] and "" in item["type"]["enum"] and "기초수급" in item["protection_class"]["enum"]
-
-
-async def test_command_structured_output_validated_and_sanitized():
-    c = FakeClient()
-    c.command_response = {"actions": [
-        {"tool": "set_filter", "type": "MF", "protection_class": "기초수급", "tag": "고령", "text": ""},
-        {"tool": "delete_everything"},                                  # 화이트리스트 밖 → 버림
-        {"tool": "set_strategy", "value": 0},
-        {"tool": "run_autopilot", "types": ["MF", "ZZ"], "value": 0.8},  # 잘못된 유형 제거, 전략 전달
-        {"tool": "set_weights", "fairness": 0.9, "need": 0.5},
-    ], "message": ""}
-    out = await assist.interpret_command(c, "이번 달 쌀은 기초수급 어르신 먼저")
-    tools = {a["tool"]: a["args"] for a in out["actions"]}
-    assert out["source"] == "llm" and "delete_everything" not in tools
-    assert tools["set_filter"] == {"type": "MF", "protection_class": "기초수급", "tag": "고령"}
-    assert tools["set_strategy"] == {"value": 0.0}
-    assert tools["run_autopilot"] == {"types": ["MF"], "strategy": 0.8}
-    assert tools["set_weights"] == {"fairness": 0.9, "need": 0.5}
-
-
-async def test_command_drops_empty_filter_and_merges_multiple_filters():
-    c = FakeClient()
-    c.command_response = {"actions": [{"tool": "set_filter", "type": "", "protection_class": "", "tag": "", "text": ""},   # 사용자 필터를 지우는 빈 필터
-                                      {"tool": "set_filter", "tag": "독거"}, {"tool": "set_filter", "type": "HS"}], "message": ""}
-    out = await assist.interpret_command(c, "독거 노인 난방")
-    filters = [a for a in out["actions"] if a["tool"] == "set_filter"]
-    assert len(filters) == 1 and filters[0]["args"] == {"tag": "독거", "type": "HS"}
-
-
-async def test_command_llm_message_or_failure_falls_back():
-    c = FakeClient()
-    c.command_response = {"actions": [], "message": "날씨는 도와드릴 수 없어요"}
-    out = await assist.interpret_command(c, "오늘 날씨")
-    assert out["source"] == "llm" and out["actions"] == [] and "날씨" in out["message"]
-    c.command_response = OllamaUnavailable("down")
-    out = await assist.interpret_command(c, "이번 달 쌀은 기초수급 어르신 먼저, 공평하게 자동 배치 해줘")
-    tools = [a["tool"] for a in out["actions"]]
-    assert out["source"] == "rules" and {"set_filter", "set_strategy", "run_autopilot"} <= set(tools)
-    nonsense = await assist.interpret_command(None, "오늘 날씨 어때")
-    assert nonsense["actions"] == [] and nonsense["message"]
 
 
 async def test_header_mapping_rules_then_llm():

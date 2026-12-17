@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api, won } from '../../api'
+import { resourceCode } from '../../design/tokens'
+import { ResourcePeek } from '../registry/HistoryDialog'
 import { ALLOCATION_STATUS_LABEL } from '../../design/tokens'
 import { useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
@@ -8,7 +10,7 @@ import type { PersonSummary } from '../../types'
 import { PersonFields, RosterFields, type PersonFormValues } from '../../components/PersonFields'
 import { protectionForQualification, rosterBody, rosterFormFrom, type RosterFormValues } from '../../lib/roster'
 import { ProtChip, QualChips, TypeChip, calcAge } from '../../components/ui'
-import { Check, Clock, History, Icon, Pencil, Phone, TriangleAlert, UserCheck, X } from '../../components/icons'
+import { Check, ChevronDown, ChevronRight, Clock, History, Icon, Pencil, Phone, TriangleAlert, UserCheck, X } from '../../components/icons'
 
 export function PersonSummaryCard({ personId, summary, loading, activeRequestId, onSelectExistingRequest, onChangePerson }: {
   personId: number
@@ -26,8 +28,9 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
   })
   const [rosterForm, setRosterForm] = useState<RosterFormValues>(() => rosterFormFrom({}))
   const [savingEdit, setSavingEdit] = useState(false)
+  const [openAllocId, setOpenAllocId] = useState<number | null>(null)   // 펼친 수혜 이력 행
 
-  useEffect(() => { setEditing(false) }, [personId])
+  useEffect(() => { setEditing(false); setOpenAllocId(null) }, [personId])
 
   const openInlineEdit = () => {
     if (!summary) return
@@ -235,18 +238,36 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
             <span style={{ color: 'var(--muted)' }}>펼치기</span>
           </summary>
           <ul className="mt-2 space-y-1.5">
-            {summary.recent_allocations.slice(0, 6).map(a => (
-              <li key={a.id} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1" style={{ background: 'var(--surface)' }}>
-                <span className="min-w-0 truncate">
-                  <span className="code-id mr-1.5">{a.allocate_date ?? a.month}</span>
-                  <b>{a.description}</b> ×{a.qty}
-                </span>
-                <span className="flex shrink-0 items-center gap-1">
-                  {a.amount > 0 && <span style={{ color: 'var(--muted)' }}>{won(a.amount)}</span>}
-                  <span className="chip !text-xs">{ALLOCATION_STATUS_LABEL[a.status] ?? a.status}</span>
-                </span>
-              </li>
-            ))}
+            {summary.recent_allocations.slice(0, 6).map(a => {
+              const open = openAllocId === a.id
+              return (
+                <li key={a.id} className="rounded-lg" style={{ background: 'var(--surface)', border: `1px solid ${open ? 'var(--sage)' : 'transparent'}` }}>
+                  <button type="button" aria-expanded={open} title={open ? '접기' : '자세히 보기'}
+                    onClick={() => setOpenAllocId(open ? null : a.id)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Icon as={open ? ChevronDown : ChevronRight} size={14} />
+                      <span className="code-id">{a.allocate_date ?? a.month}</span>
+                      <span className="min-w-0 truncate"><b>{a.description}</b> ×{a.qty}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      {a.amount > 0 && <span style={{ color: 'var(--muted)' }}>{won(a.amount)}</span>}
+                      <span className="chip !text-xs">{ALLOCATION_STATUS_LABEL[a.status] ?? a.status}</span>
+                    </span>
+                  </button>
+                  {open && (
+                    <div className="appear space-y-1.5 border-t px-3 py-2" style={{ borderColor: 'var(--line)' }}>
+                      {a.reason_text && <p><b>추천 이유:</b> {a.reason_text}</p>}
+                      {a.rule_override_note && <p><b>예외 사유:</b> {a.rule_override_note}</p>}
+                      {a.resource_id
+                        ? <ResourcePeek id={a.resource_id} name={a.description}
+                            onMove={() => ui.set({ page: 'resources', registryFilter: { q: resourceCode(a.resource_id!), editResourceId: a.resource_id! } })} />
+                        : <p style={{ color: 'var(--muted)' }}>등록된 자원과 연결되지 않은 배부입니다.{a.donor_name && ` (기탁자: ${a.donor_name})`}</p>}
+                    </div>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </details>
       )}

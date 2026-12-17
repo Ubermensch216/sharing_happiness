@@ -60,15 +60,6 @@ async def parse_photo(file: UploadFile = File(...)):
         raise HTTPException(503, f"사진 분석에 실패했습니다: {e}") from e
 
 
-class CommandIn(BaseModel):
-    text: str
-
-
-@router.post("/command")
-async def command(body: CommandIn):
-    return await assist.interpret_command(active_client(), body.text)
-
-
 class HeaderIn(BaseModel):
     kind: str
     headers: list[str]

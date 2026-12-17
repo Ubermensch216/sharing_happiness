@@ -54,7 +54,23 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
     setQ(f.q ?? ''); setStatus(f.status ?? ''); setMonthFilter(f.month ?? ''); setTypeFilter(f.type ?? ''); setOnlyFree(!!f.onlyFree)
     setPage(1); setSort(''); setOrder('asc')
     ui.set({ registryFilter: null })
-  }, [ui.registryFilter, ui])
+    if (tab === 'persons' && f.editPersonId) {   // 다른 화면에서 '이동'으로 들어오면 그 대상자의 관리 창을 연다
+      api.get<Page<PersonItem>>(`/api/persons${qs({ q: f.q, members: 'all', size: 200 })}`)
+        .then(res => {
+          const p = res.items.find(x => x.id === f.editPersonId)
+          if (p) setEditPerson(p); else ui.toast('error', '대상자를 찾을 수 없습니다')
+        })
+        .catch((e: Error) => ui.toast('error', e.message))
+    }
+    if (tab === 'resources' && f.editResourceId) {
+      api.get<Page<ResourceCardData>>(`/api/resources${qs({ q: f.q, size: 200 })}`)
+        .then(res => {
+          const r = res.items.find(x => x.id === f.editResourceId)
+          if (r) setEditRes(r); else ui.toast('error', '자원을 찾을 수 없습니다')
+        })
+        .catch((e: Error) => ui.toast('error', e.message))
+    }
+  }, [ui.registryFilter, ui, tab])
 
   const counts: Record<ListTab, number | undefined> = { requests: useCount('requests'), resources: useCount('resources'), persons: useCount('persons'), allocations: useCount('allocations') }
   const everythingEmpty = KINDS.every(k => counts[k] === 0)
@@ -147,12 +163,17 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
                 {(tab === 'requests' ? REQUEST_STATUS : ALLOCATION_STATUS).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
               </select>
             )}
+            {tab === 'allocations' && (
+              <input type="month" className="input !w-auto" aria-label="배분 월" title="이 달의 배부만 보기(비우면 전체)"
+                value={monthFilter} max={ui.month} onChange={e => { setMonthFilter(e.target.value); setPage(1) }} />
+            )}
             <div className="toolbar-actions">
               {tab === 'requests' && <button className="btn btn-sm btn-primary" onClick={newRequest}><Icon as={Plus} size={15} />요청 등록</button>}
               {tab === 'resources' && <button className="btn btn-sm btn-primary" onClick={() => setAddingRes(true)}><Icon as={Plus} size={15} />자원 등록</button>}
               {tab === 'persons' && <button className="btn btn-sm btn-primary" onClick={() => setEditPerson({})}><Icon as={Plus} size={15} />대상자 추가</button>}
               {tab === 'allocations' && <>
-                <a className="btn btn-sm btn-primary" href={`/api/io/export?kind=distribution&month=${ui.month}`}><Icon as={Printer} size={15} />배부 명단(서명용)</a>
+                <a className="btn btn-sm btn-primary" href={`/api/io/export?kind=distribution&month=${monthFilter || ui.month}`}
+                  title={`${monthFilter || ui.month} 배부 명단을 내려받습니다. 다른 달은 월 필터로 고르세요.`}><Icon as={Printer} size={15} />{monthFilter && monthFilter !== ui.month ? `${monthFilter} ` : ''}배부 명단(서명용)</a>
                 <a className="btn btn-sm" href="/api/io/export?kind=allocations">배부 엑셀</a></>}
               {tab === 'persons' && <a className="btn btn-sm" href="/api/io/export?kind=beneficiaries">대상자 엑셀</a>}
               {tab === 'resources' && <a className="btn btn-sm" href="/api/io/export?kind=resources">자원 엑셀</a>}
