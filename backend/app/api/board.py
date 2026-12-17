@@ -65,6 +65,7 @@ class CandidatesIn(BaseModel):
     request_id: int | None = None
     strategy: float | None = Field(default=None, ge=0, le=1)
     month: str | None = None
+    with_requests: bool = False      # 자원 기준일 때 요청자 정보와 자원 현황을 함께 돌려준다(입고 즉시 배분 창)
 
 
 @router.post("/match/candidates")
@@ -75,7 +76,15 @@ def candidates(body: CandidatesIn, db: Session = Depends(get_db)):
     if body.resource_id is not None:
         if body.resource_id not in ctx.resources:
             raise HTTPException(404, "자원을 찾을 수 없습니다")
-        return {"direction": "resource", "items": candidates_for_resource(ctx, body.resource_id, body.strategy)}
+        items = candidates_for_resource(ctx, body.resource_id, body.strategy)
+        if not body.with_requests:
+            return {"direction": "resource", "items": items}
+        for c in items:
+            req = ctx.requests[c["request_id"]]
+            c["request"] = ser.request_out(req, ctx.persons[req.person_id], ctx.today)
+        res = ctx.resources[body.resource_id]
+        return {"direction": "resource", "items": items,
+                "resource": ser.resource_out(res, ctx, cat_labels=catalog.category_labels(db))}
     if body.request_id not in ctx.requests:
         raise HTTPException(404, "열린 요청을 찾을 수 없습니다")
     return {"direction": "request", "items": candidates_for_request(ctx, body.request_id, body.strategy)}

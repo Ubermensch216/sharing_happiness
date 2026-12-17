@@ -148,7 +148,7 @@ export function RequestsTable({ items, ...c }: CommonProps & { items: (PersonCar
   )
 }
 
-export function ResourcesTable({ items, onEdit, ...c }: CommonProps & { items: ResourceCardData[]; onEdit: (r: ResourceCardData) => void }) {
+export function ResourcesTable({ items, onEdit, onAllot, ...c }: CommonProps & { items: ResourceCardData[]; onEdit: (r: ResourceCardData) => void; onAllot: (r: ResourceCardData) => void }) {
   return (
     <Table {...c} cols={[
       { label: 'ID', sort: 'id' }, { label: '자원명', sort: 'description' },
@@ -169,6 +169,7 @@ export function ResourcesTable({ items, onEdit, ...c }: CommonProps & { items: R
           <td>{r.category_label}</td>
           <td>{r.expires_at ?? '-'}</td>
           <td className="whitespace-nowrap">
+            {r.qty_remaining > 0 && <><button className="btn btn-sm btn-sage" title="이 자원을 기다리는 요청자에게 바로 나눠 확정합니다" onClick={() => onAllot(r)}>배분</button>{' '}</>}
             <button className="btn btn-sm" onClick={() => onEdit(r)}>수정</button>{' '}
             <button className="btn btn-sm" onClick={() => confirm(`${resourceCode(r.id)} (${r.description}) 자원을 삭제할까요?`) && c.act(() => api.del(`/api/resources/${r.id}`), '삭제했습니다')}>삭제</button>
           </td>

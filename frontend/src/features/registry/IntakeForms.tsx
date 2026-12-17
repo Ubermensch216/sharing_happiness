@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api'
 import { CategorySelect, useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
-import type { TypeCode } from '../../types'
+import type { ResourceCardData, TypeCode } from '../../types'
 import { ColorPicker, Field, Modal } from '../../components/ui'
 import { Icon, Sparkles, Camera, TriangleAlert, Bot } from '../../components/icons'
 import { RosterReviewDialog, type DropScope, type RosterDiff } from './RosterReview'
@@ -13,7 +13,7 @@ interface ResPreview {
   quantity: number | null; tags: string[]; confidence: number; expires_at?: string
 }
 
-export function ResourceForm({ onSaved }: { onSaved?: () => void }) {
+export function ResourceForm({ onSaved }: { onSaved?: (r: ResourceCardData) => void }) {
   const ui = useUi(); const qc = useQueryClient()
   const { codes, types: allTypes } = useTypeMeta()
   const [text, setText] = useState(''); const [pv, setPv] = useState<ResPreview | null>(null); const [busy, setBusy] = useState(false)
@@ -36,7 +36,7 @@ export function ResourceForm({ onSaved }: { onSaved?: () => void }) {
     if (!f.description.trim()) return ui.toast('error', '자원 내용을 입력하세요')
     setBusy(true)
     try {
-      await api.post('/api/resources', {
+      const created = await api.post<ResourceCardData>('/api/resources', {
         donor: f.donor.trim() ? { name: f.donor.trim(), phone: f.phone, addr: f.addr } : undefined,
         type: f.type, category: f.category || undefined, description: f.description.trim(),
         color: f.color, unit_price: f.price, qty_total: f.qty, expires_at: f.expires || undefined,
@@ -44,7 +44,7 @@ export function ResourceForm({ onSaved }: { onSaved?: () => void }) {
       ui.toast('ok', '자원을 등록했습니다')
       setText(''); setPv(null); setF(s => ({ ...s, description: '', category: '', qty: 1, price: 0, expires: '' }))
       qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['manage'] })
-      onSaved?.()
+      onSaved?.(created)
     } catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) }
   }
   return (

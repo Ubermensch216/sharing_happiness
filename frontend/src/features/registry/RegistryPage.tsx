@@ -9,6 +9,7 @@ import type { Page, PersonItem, ResourceCardData } from '../../types'
 import { Empty, Modal, Pager } from '../../components/ui'
 import { Icon, ClipboardPen, Package, Users, Truck, Download, Printer, Plus, Columns3, type LucideIcon } from '../../components/icons'
 import { ResourceForm } from './IntakeForms'
+import { AllotDialog } from './AllotDialog'
 import { PersonEditor, ResourceEditor } from './RegistryEditors'
 import { AllocationsTable, PersonsTable, RequestsTable, ResourcesTable } from './RegistryTables'
 
@@ -41,6 +42,7 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
   const [editPerson, setEditPerson] = useState<Partial<PersonItem> | null>(null)
   const [editRes, setEditRes] = useState<ResourceCardData | null>(null)
   const [addingRes, setAddingRes] = useState(false)
+  const [allotId, setAllotId] = useState<number | null>(null)   // 입고 즉시 배분 창
   const size = 30
   const [TitleIcon, title] = TITLES[tab]
 
@@ -170,7 +172,7 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
           {items.length > 0 && (
             tab === 'persons' ? <PersonsTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} onRequest={p => ui.set({ page: 'intake', intakeTab: 'new', intakePerson: p })} onEdit={setEditPerson} />
               : tab === 'requests' ? <RequestsTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} />
-              : tab === 'resources' ? <ResourcesTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} onEdit={setEditRes} />
+              : tab === 'resources' ? <ResourcesTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} onEdit={setEditRes} onAllot={r => setAllotId(r.id)} />
               : <AllocationsTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} />
           )}
           {list.isSuccess && items.length === 0 && (
@@ -181,7 +183,8 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
           )}
           <Pager page={page} size={size} total={list.data?.total ?? 0} onPage={setPage} />
 
-      {addingRes && <Modal title="자원 등록" wide="xl" onClose={() => setAddingRes(false)}><ResourceForm onSaved={() => setAddingRes(false)} /></Modal>}
+      {addingRes && <Modal title="자원 등록" wide="xl" onClose={() => setAddingRes(false)}><ResourceForm onSaved={r => { setAddingRes(false); if (r.qty_total > 0) setAllotId(r.id) }} /></Modal>}
+      {allotId !== null && <AllotDialog resourceId={allotId} onClose={() => setAllotId(null)} />}
       {editPerson && <PersonEditor p={editPerson} onClose={() => setEditPerson(null)} onSaved={reload} />}
       {editRes && <ResourceEditor r={editRes} codes={codes} onClose={() => setEditRes(null)} onSaved={reload} />}
     </div>

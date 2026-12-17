@@ -77,6 +77,17 @@ def test_candidates_both_directions(loaded):
     assert loaded.post("/api/match/candidates", json={"resource_id": 99999}).status_code == 404
 
 
+def test_candidates_with_requests_for_instant_allotment(loaded):
+    """입고 즉시 배분 창: 자원 기준 후보에 요청자 정보와 자원 현황을 함께 싣는다."""
+    res = loaded.get("/api/board").json()["resources"][0]
+    c = loaded.post("/api/match/candidates", json={"resource_id": res["id"], "with_requests": True}).json()
+    assert c["resource"]["id"] == res["id"] and "qty_free" in c["resource"]
+    first = c["items"][0]
+    assert first["request"]["id"] == first["request_id"] and first["request"]["name"]
+    plain = loaded.post("/api/match/candidates", json={"resource_id": res["id"]}).json()
+    assert "resource" not in plain and "request" not in plain["items"][0]
+
+
 def _eligible_pair(c):
     b = c.get("/api/board").json()
     for res in b["resources"]:
