@@ -37,7 +37,9 @@ function Changes({ list }: { list: FieldChange[] }) {
     <ul className="mt-0.5 space-y-0.5">
       {list.map(c => (
         <li key={c.field}><span style={{ color: 'var(--muted)' }}>{c.label}:</span>{' '}
-          <span className="line-through opacity-70">{c.before || '(빈 값)'}</span> → <b>{c.after || '(빈 값)'}</b></li>
+          {c.field === 'rrn' || c.field === 'head_rrn'       // 주민번호는 달라졌다는 사실만 알린다
+            ? <b>{!c.before ? '새로 등록' : !c.after ? '삭제' : '변경됨'}</b>
+            : <><span className="line-through opacity-70">{c.before || '(빈 값)'}</span> → <b>{c.after || '(빈 값)'}</b></>}</li>
       ))}
     </ul>
   )
@@ -74,7 +76,7 @@ export function RosterReviewDialog({ fileName, diff, onCancel, onApply }: {
             <ul className="mt-2 max-h-56 space-y-1.5 overflow-auto text-xs">
               {diff.changed_list.map(c => (
                 <li key={c.person_id} className="rounded-lg p-2" style={{ background: 'var(--surface-2)' }}>
-                  <b>{c.name}</b> <span className="font-mono">{c.rrn_display}</span>
+                  <b>{c.name}</b>
                   {c.linked_existing && <span className="chip ml-1" title="주민번호 없이 등록돼 있던 대상자와 이름·생년월일로 연결">기존 대상자와 연결</span>}
                   <Changes list={c.changes} />
                 </li>
@@ -88,7 +90,7 @@ export function RosterReviewDialog({ fileName, diff, onCancel, onApply }: {
             <ul className="mt-2 max-h-40 space-y-1.5 overflow-auto text-xs">
               {diff.restored_list.map(c => (
                 <li key={c.person_id} className="rounded-lg p-2" style={{ background: 'var(--surface-2)' }}>
-                  <b>{c.name}</b> <span className="font-mono">{c.rrn_display}</span>
+                  <b>{c.name}</b>
                   {c.dropped_reason && <span className="ml-1" style={{ color: 'var(--muted)' }}>(제외 사유: {c.dropped_reason})</span>}
                   {c.changes.length > 0 && <Changes list={c.changes} />}
                 </li>
@@ -100,7 +102,7 @@ export function RosterReviewDialog({ fileName, diff, onCancel, onApply }: {
           <details className="rounded-xl p-2" style={{ border: '1px solid var(--line)' }}>
             <summary className="cursor-pointer font-semibold">새 대상자 {diff.added_list.length}명</summary>
             <ul className="mt-2 max-h-40 space-y-0.5 overflow-auto text-xs">
-              {diff.added_list.map(a => <li key={a.rrn_display + a.row}>{a.row}행 · <b>{a.name}</b> <span className="font-mono">{a.rrn_display}</span> · {a.district || '-'} · {a.qualification || '-'}</li>)}
+              {diff.added_list.map(a => <li key={a.row}>{a.row}행 · <b>{a.name}</b> · {a.district || '-'} · {a.qualification || '-'}</li>)}
             </ul>
           </details>
         )}
@@ -111,7 +113,7 @@ export function RosterReviewDialog({ fileName, diff, onCancel, onApply }: {
             <ul className="max-h-48 space-y-0.5 overflow-auto text-xs">
               {diff.missing_list.map(m => (
                 <li key={m.person_id} style={scope === 'districts' && !m.in_file_district ? { opacity: 0.55 } : undefined}>
-                  <b>{m.name}</b> <span className="font-mono">{m.rrn_display}</span> · {m.district || '-'} · {m.qualification || '-'}
+                  <b>{m.name}</b> · {m.district || '-'} · {m.qualification || '-'}
                   {m.open_requests > 0 && <span className="chip ml-1">진행 중 요청 {m.open_requests}</span>}
                   {m.drafts > 0 && <span className="chip ml-1">초안 {m.drafts}</span>}
                   {m.confirmed > 0 && <span className="chip ml-1" style={{ color: 'var(--warn)' }}>확정 대기 {m.confirmed}</span>}

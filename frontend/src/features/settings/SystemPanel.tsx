@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api'
 import { useUi } from '../../store'
 import { SecuritySection } from '../auth/AuthGate'
-import type { AiStatus, Branding, Settings } from '../../types'
+import type { AiStatus, Branding } from '../../types'
 import { Field } from '../../components/ui'
 import { Icon, Moon, Sun, CircleCheck, Circle, Leaf } from '../../components/icons'
 
@@ -67,30 +67,6 @@ function BrandingSection() {
 const Status = ({ ok, on, off }: { ok: boolean; on: string; off: string }) =>
   <span className="inline-flex items-center gap-1" style={{ color: ok ? 'var(--sage)' : 'var(--muted)' }}><Icon as={ok ? CircleCheck : Circle} size={15} />{ok ? on : off}</span>
 
-function PrivacySection() {
-  const ui = useUi(); const qc = useQueryClient()
-  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/api/settings') })
-  const [busy, setBusy] = useState(false)
-  const toggle = async (mask_rrn: boolean) => {
-    setBusy(true)
-    try {
-      qc.setQueryData(['settings'], await api.put<Settings>('/api/settings', { mask_rrn }))
-      qc.removeQueries({ type: 'inactive' })          // 이전 표시 방식으로 받아 둔 대상자 정보는 버리고 새로 받는다
-      qc.invalidateQueries({ queryKey: ['audit'] })
-      ui.toast('ok', mask_rrn ? '주민번호 뒷자리를 가립니다' : '주민번호를 원문 그대로 표시합니다')
-    } catch (e: any) { ui.toast('error', e.message) } finally { setBusy(false) }
-  }
-  return (
-    <section className="card space-y-2 p-4">
-      <h2 className="font-bold">개인정보 표시</h2>
-      <label className="flex items-center gap-1.5 text-sm">
-        <input type="checkbox" disabled={!settings.data || busy} checked={!!settings.data?.mask_rrn} onChange={e => toggle(e.target.checked)} />주민번호 뒷자리 가리기 (마스킹)
-      </label>
-      <p className="text-xs" style={{ color: 'var(--muted)' }}>끄면 대상자 화면에 주민번호 13자리가 모두 보입니다. 화면 표시만 바뀌며 저장된 값은 그대로이고, 감사 로그에는 항상 가려서 남깁니다.</p>
-    </section>
-  )
-}
-
 export function SystemPanel() {
   const ui = useUi(); const qc = useQueryClient()
   const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<AiStatus>('/api/ai/status'), refetchInterval: 8000 })
@@ -100,7 +76,6 @@ export function SystemPanel() {
     <div className="grid items-start gap-4 xl:grid-cols-2">
       <div className="space-y-4">
         <BrandingSection />
-        <PrivacySection />
         <SecuritySection />
         <section className="card space-y-2 p-4">
           <h2 className="font-bold">화면</h2>

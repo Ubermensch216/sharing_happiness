@@ -3,13 +3,13 @@ import { qualificationClass, rosterCodes, withCurrent, type RosterFormValues } f
 import type { CodeTable } from '../types'
 import { BirthDateInput, Field, GenderInput } from './ui'
 
-/** 대상자 명부 항목(자격·가구·장애·연락처) 입력. 저장된 주민번호는 안내 문구로만 보여 주고(마스킹은 설정을 따름), 바꿀 때만 새로 입력한다. */
-export function RosterFields({ value, onChange, codes, rrnCurrent, headRrnCurrent, disabled }: {
+/** 대상자 명부 항목(자격·가구·장애·연락처) 입력. 저장된 주민번호는 보여 주지 않고 등록 여부만 알리며, 바꿀 때만 새로 입력한다. */
+export function RosterFields({ value, onChange, codes, hasRrn, hasHeadRrn, disabled }: {
   value: RosterFormValues
   onChange: (patch: Partial<RosterFormValues>) => void
   codes?: CodeTable
-  rrnCurrent?: string
-  headRrnCurrent?: string
+  hasRrn?: boolean
+  hasHeadRrn?: boolean
   disabled?: boolean
 }) {
   const { qualifications, disabilityTypes, disabilityGrades } = rosterCodes(codes)
@@ -24,12 +24,13 @@ export function RosterFields({ value, onChange, codes, rrnCurrent, headRrnCurren
       <input type="checkbox" disabled={disabled} checked={value.qualifications.includes(q)} onChange={() => toggle(q)} />{q}{note}
     </label>
   )
+  const savedHint = '등록되어 있음 · 바꿀 때만 입력'
   const set = (k: keyof RosterFormValues) => (e: { target: { value: string } }) => onChange({ [k]: e.target.value })
   return (
     <div className="space-y-2.5">
-      <Field label="가구원주민등록번호" hint={rrnCurrent ? `현재 ${rrnCurrent} · 바꿀 때만 입력` : '입력하면 생년월일·성별이 자동으로 채워집니다'}>
+      <Field label="가구원주민등록번호" hint={hasRrn ? savedHint : '입력하면 생년월일·성별이 자동으로 채워집니다'}>
         <input className="input" disabled={disabled} value={value.rrn} onChange={set('rrn')} autoComplete="off"
-          inputMode="numeric" placeholder={rrnCurrent || '900101-1234567'} />
+          inputMode="numeric" placeholder="900101-1234567" />
       </Field>
       <fieldset className="rounded-xl p-2" style={{ border: '1px solid var(--line)' }}>
         <legend className="px-1 text-sm font-semibold">자격명 (여러 개 선택) · 자격분류: <span aria-live="polite">{cls || '없음'}</span></legend>
@@ -56,9 +57,9 @@ export function RosterFields({ value, onChange, codes, rrnCurrent, headRrnCurren
           <input className="input" type="number" min={1} max={99} disabled={disabled} value={value.household_size} onChange={set('household_size')} />
         </Field>
       </div>
-      <Field label="가구주주민번호" hint={headRrnCurrent ? `현재 ${headRrnCurrent} · 바꿀 때만 입력` : '같은 가구원을 묶는 데 씁니다'}>
+      <Field label="가구주주민번호" hint={hasHeadRrn ? savedHint : '같은 가구원을 묶는 데 씁니다'}>
         <input className="input" disabled={disabled} value={value.head_rrn} onChange={set('head_rrn')} autoComplete="off"
-          inputMode="numeric" placeholder={headRrnCurrent || '본인이 가구주면 같은 번호'} />
+          inputMode="numeric" placeholder="본인이 가구주면 같은 번호" />
       </Field>
       <Field label="주소">
         <input className="input" disabled={disabled} value={value.address} onChange={set('address')} />

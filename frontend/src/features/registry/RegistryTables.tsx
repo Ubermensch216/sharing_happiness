@@ -54,7 +54,7 @@ export function PersonsTable({ items, onRequest, onEdit, ...c }: CommonProps & {
 }) {
   return (
     <Table {...c} cols={[
-      { label: '이름', sort: 'name' }, '주민등록번호', { label: '성별', sort: 'gender' }, { label: '생년월일', sort: 'birth_date' },
+      { label: '이름', sort: 'name' }, { label: '성별', sort: 'gender' }, { label: '생년월일', sort: 'birth_date' },
       { label: '보호구분·자격분류·자격명', sort: 'qualification_class' }, { label: '관리행정동', sort: 'district' },
       '가구원(관계)', { label: '가구원수', sort: 'household_size' },
       { label: '장애', sort: 'disability_type' }, { label: '연락처', sort: 'mobile' }, { label: '메모', sort: 'household_note' }, '',
@@ -67,7 +67,6 @@ export function PersonsTable({ items, onRequest, onEdit, ...c }: CommonProps & {
           <tr key={p.id} style={dropped ? { opacity: 0.75 } : undefined}>
             <td className="whitespace-nowrap">{p.name}{p.history_only && <span className="chip ml-1" title="배부 이력에서만 발견된 사람">이력</span>}
               {dropped && <span className="chip ml-1" style={{ color: 'var(--warn)' }} title={`${p.dropped_reason || ''}${p.dropped_at ? ` · ${p.dropped_at.replace('T', ' ')}` : ''}`}>명단 제외</span>}</td>
-            <td className="whitespace-nowrap font-mono text-xs">{p.rrn_display || dash}</td>
             <td className="whitespace-nowrap">{p.gender || dash}</td>
             <td className="whitespace-nowrap">
               {p.birth_date
@@ -81,7 +80,7 @@ export function PersonsTable({ items, onRequest, onEdit, ...c }: CommonProps & {
               : p.members?.length
                 ? <span className="flex flex-wrap gap-x-2 gap-y-0.5">{p.members.map(m => (
                     <span key={m.id} className="whitespace-nowrap" style={m.roster_status === 'dropped' ? { opacity: 0.6 } : undefined}
-                      title={[m.rrn_display, m.birth_date, m.qualification].filter(Boolean).join(' · ')}>
+                      title={[m.birth_date, m.qualification].filter(Boolean).join(' · ')}>
                       {m.name}{m.relation_to_head && <span className="ml-0.5 text-xs" style={{ color: 'var(--muted)' }}>({m.relation_to_head})</span>}
                     </span>))}</span>
                 : dash}</td>

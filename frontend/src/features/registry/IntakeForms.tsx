@@ -87,6 +87,8 @@ interface ExcelPreview {
   suggestions: { source: string; suggestions: Record<string, string> }; sample: Record<string, string>[]
   diff?: RosterDiff
 }
+/** 열 연결 창의 예시 값: 주민번호처럼 보이는 값은 화면에 내보내지 않는다. */
+const hideRrn = (v: unknown) => (/(?<!\d)\d{6}\s*-?\s*[\d*]{7}(?!\d)/.test(String(v)) ? '(주민번호 숨김)' : String(v))
 interface MapDialog { file: File; pv: ExcelPreview; choice: Record<string, string>; done: (m: Record<string, string> | null) => void }
 const KIND_NAME: Record<string, string> = { roster: '대상자 명부', beneficiaries: '대상자 요청', resources: '자원', allocations: '배부' }
 const ROSTER_LABEL: [string, string][] = [
@@ -191,7 +193,7 @@ export function ExcelImport() {
               {dlg.pv.unmapped_headers.map(h => (
                 <tr key={h}>
                   <td className="font-semibold">{h}</td>
-                  <td className="max-w-40 truncate text-xs" style={{ color: 'var(--muted)' }}>{dlg.pv.sample[0]?.[h] ?? ''}</td>
+                  <td className="max-w-40 truncate text-xs" style={{ color: 'var(--muted)' }}>{hideRrn(dlg.pv.sample[0]?.[h] ?? '')}</td>
                   <td><select className="input !min-h-9" aria-label={`${h} 연결 항목`} value={dlg.choice[h]} onChange={e => setDlg({ ...dlg, choice: { ...dlg.choice, [h]: e.target.value } })}>
                     <option value="ignore">(무시)</option>
                     {dlg.pv.fields.map(f => <option key={f.field} value={f.field}>{f.label}</option>)}
