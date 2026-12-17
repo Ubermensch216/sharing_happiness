@@ -516,6 +516,23 @@ def test_dashboard_drilldown_filters(loaded):
     assert conf["total"] == dash["counts"]["confirmed_this_month"]
 
 
+def test_dashboard_stale_stock(client):
+    """들어온 지 stale_stock_days 이상 남은 자원만 경고하고, 다 나간 자원은 빼다."""
+    from datetime import timedelta
+    from app import config
+    old = (config.today() - timedelta(days=10)).isoformat()
+    new = config.today().isoformat()
+    a = client.post("/api/resources", json={"type": "MF", "description": "오래된 쌀", "qty_total": 3, "donated_at": old}).json()
+    client.post("/api/resources", json={"type": "MF", "description": "새 쌀", "qty_total": 3, "donated_at": new})
+    client.post("/api/resources", json={"type": "MF", "description": "빈 상자", "qty_total": 0, "donated_at": old})
+    dash = client.get("/api/dashboard").json()
+    assert [r["id"] for r in dash["stale"]] == [a["id"]] and dash["stale_count"] == 1
+    assert dash["stale"][0]["held_days"] >= 10 and dash["stale_days"] == 7
+    assert any("남아 있는 자원 1건" in line for line in dash["briefing"]["lines"])
+    client.put("/api/settings", json={"stale_stock_days": 30})
+    assert client.get("/api/dashboard").json()["stale_count"] == 0
+
+
 def test_person_summary_and_intake_match_preview(client):
     # 대상자·자원 준비
     p = client.post("/api/persons", json={

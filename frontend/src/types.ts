@@ -56,7 +56,7 @@ export interface CodeTable {
 
 export interface Settings {
   cooldown_months: number; cooldown_by_type: Record<string, number>; max_monthly_allocations: number
-  weights: Record<string, number>; strategy: number; min_auto_score: number; expiry_soon_days: number
+  weights: Record<string, number>; strategy: number; min_auto_score: number; expiry_soon_days: number; stale_stock_days: number
   mask_rrn: boolean
   district_adjacency: string[][]; backup_keep: number
 }

@@ -25,8 +25,8 @@ export function RulesPanel() {
 
   const save = async () => {
     try {
-      const { weights, cooldown_months, cooldown_by_type, max_monthly_allocations, min_auto_score, expiry_soon_days } = s
-      const out = await api.put<Settings>('/api/settings', { weights, cooldown_months, cooldown_by_type, max_monthly_allocations, min_auto_score, expiry_soon_days })
+      const { weights, cooldown_months, cooldown_by_type, max_monthly_allocations, min_auto_score, expiry_soon_days, stale_stock_days } = s
+      const out = await api.put<Settings>('/api/settings', { weights, cooldown_months, cooldown_by_type, max_monthly_allocations, min_auto_score, expiry_soon_days, stale_stock_days })
       setS(out); qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['audit'] }); qc.invalidateQueries({ queryKey: ['settings'] })
       ui.toast('ok', '설정을 저장했습니다')
     } catch (e: any) { ui.toast('error', e.message) }
@@ -61,6 +61,7 @@ export function RulesPanel() {
             <Field label="월 최대 배부 건수" hint="확정 + 보드 초안 포함"><input className="input" type="number" min={1} max={20} value={s.max_monthly_allocations} onChange={e => setS({ ...s, max_monthly_allocations: Number(e.target.value) })} /></Field>
             <Field label="자동 배치 최소 점수"><input className="input" type="number" min={0} max={100} value={s.min_auto_score} onChange={e => setS({ ...s, min_auto_score: Number(e.target.value) })} /></Field>
             <Field label="유통기한 임박 기준(일)"><input className="input" type="number" min={1} max={90} value={s.expiry_soon_days} onChange={e => setS({ ...s, expiry_soon_days: Number(e.target.value) })} /></Field>
+            <Field label="오래 남은 자원 기준(일)" hint="들어온 뒤 이 기간이 지나도 남아 있으면 현황에서 알림"><input className="input" type="number" min={1} max={90} value={s.stale_stock_days} onChange={e => setS({ ...s, stale_stock_days: Number(e.target.value) })} /></Field>
           </div>
           <details open><summary className="cursor-pointer text-sm font-semibold">유형별 쿨다운 (비우면 기본값)</summary>
             <div className="mt-2 grid grid-cols-3 gap-2">

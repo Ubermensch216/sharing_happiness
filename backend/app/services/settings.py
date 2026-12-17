@@ -22,6 +22,7 @@ DEFAULTS: dict[str, Any] = {
     "strategy": 0.5,                      # 0=긴급 우선 ↔ 1=공평 분배
     "min_auto_score": 30,                 # 자동 배치가 제안할 최소 점수
     "expiry_soon_days": 14,               # 유통기한 임박 기준
+    "stale_stock_days": 7,                # 들어온 뒤 이 일수가 지나도록 남아 있으면 현황에서 경고(자원은 보통 며칠 안에 소진)
     "district_adjacency": [],             # [["괴정1동","괴정2동"], ...]
     "backup_keep": 14,
     "mask_rrn": False,                    # 화면의 주민번호 뒷자리 가리기(감사 로그는 설정과 무관하게 항상 가림)
@@ -55,7 +56,7 @@ def update_settings(s: Session, patch: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(value, dict):
                 raise ValueError("weights 는 객체여야 합니다")
             value = _normalize_weights(value)
-        elif key in ("cooldown_months", "max_monthly_allocations", "expiry_soon_days", "backup_keep", "min_auto_score"):
+        elif key in ("cooldown_months", "max_monthly_allocations", "expiry_soon_days", "stale_stock_days", "backup_keep", "min_auto_score"):
             value = int(value)
             minimum = 1 if key == "max_monthly_allocations" else 0
             if value < minimum:

@@ -41,8 +41,19 @@ def build_dashboard(db: Session, month: str | None = None) -> dict:
     expiring = [ser.resource_out(r, ctx, cat_labels=cat_labels)
                 for r in ctx.resources.values() if el.is_expiring_soon(ctx, r) and r.qty_remaining > 0]
     expired = sum(1 for r in ctx.resources.values() if r.expires_at and r.expires_at < ctx.today and r.qty_remaining > 0)
-    low = [ser.resource_out(r, ctx, cat_labels=cat_labels) for r in ctx.resources.values()
-           if 0 < r.qty_remaining <= max(1, round(r.qty_total * 0.2))][:10]
+    # 자원은 들어오면 며칠 안에 나가는 게 보통이라, 오래 남아 있는 것이 이상 신호다(재고 부족이 아니라)
+    stale_days = int(ctx.settings["stale_stock_days"])
+    stale_raw = []
+    for r in ctx.resources.values():
+        if ctx.stock_left(r.id) <= 0 or (r.expires_at and r.expires_at < ctx.today):
+            continue
+        arrived = r.donated_at or (r.created_at.date() if r.created_at else None)
+        held = (ctx.today - arrived).days if arrived else None
+        if held is not None and held >= stale_days:
+            stale_raw.append((held, r))
+    stale_raw.sort(key=lambda x: -x[0])
+    stale = [{**ser.resource_out(r, ctx, cat_labels=cat_labels), "held_days": held, "waiting": demand.get(r.type, 0)}
+             for held, r in stale_raw[:10]]
     review_n = (
         (db.scalar(select(func.count()).select_from(Request).where(Request.review_reason != "", Request.reviewed.is_(False))) or 0)
         + (db.scalar(select(func.count()).select_from(Resource).where(Resource.review_reason != "", Resource.reviewed.is_(False))) or 0)
@@ -56,6 +67,8 @@ def build_dashboard(db: Session, month: str | None = None) -> dict:
         (f"유통기한 임박 자원 {len(expiring)}건" + (f", 만료 {expired}건" if expired else "") + "을 먼저 배분하세요."
          if (expiring or expired) else "유통기한 임박 자원은 없습니다."),
     ]
+    if stale_raw:
+        lines.append(f"들어온 지 {stale_days}일이 넘도록 남아 있는 자원 {len(stale_raw)}건을 배분하세요.")
     short = [d["name"] for d in demand_supply if d["open_requests"] > d["stock"]]
     if short:
         lines.append("수요가 재고보다 많은 유형: " + ", ".join(short))
@@ -68,5 +81,5 @@ def build_dashboard(db: Session, month: str | None = None) -> dict:
         },
         "by_type": [{"type": t, "name": type_names.get(t, t), **v} for t, v in by_type.items()],
         "demand_supply": demand_supply, "long_waiters": long_wait, "expiring": expiring, "expired_count": expired,
-        "low_stock": low, "ai_acceptance": kpi, "briefing": {"lines": lines, "source": "rules"},
+        "stale": stale, "stale_count": len(stale_raw), "stale_days": stale_days, "ai_acceptance": kpi, "briefing": {"lines": lines, "source": "rules"},
     }
