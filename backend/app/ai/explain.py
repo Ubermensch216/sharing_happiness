@@ -38,3 +38,18 @@ def rule_text(person: Person, req: Request, res: Resource, ev: dict,
               type_names: dict[str, str] | None = None, cat_labels: dict[str, str] | None = None) -> str:
     fs = facts(person, req, res, ev, type_names=type_names, cat_labels=cat_labels)
     return " · ".join(fs[:-1]) + f" — {fs[-1]}"
+
+
+def rule_text_general(person: Person, ev: dict) -> str:
+    """요청 없는 일반 배분 추천 사유(보호구분·장애·공평성·근접성·적합도)."""
+    f = ev["factors"]
+    parts = [f"보호구분: {person.protection_class}"]
+    if (person.disability_type or "").strip():
+        parts.append(f"장애: {person.disability_type}")
+    parts.append("최근 12개월 수혜가 적음" if f["fairness"] >= 0.7 else
+                 ("최근 12개월 수혜가 평균 수준" if f["fairness"] >= 0.4 else "최근 12개월 수혜가 많은 편"))
+    if f["proximity"] >= 1.0:
+        parts.append("기탁자와 같은 동네")
+    elif f["proximity"] >= 0.6:
+        parts.append("기탁자와 인접한 동네")
+    return " · ".join(parts) + f" — 일반 배분 적합도 {ev['score']:.0f}점"

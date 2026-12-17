@@ -24,6 +24,7 @@ function Row({ a, accepted, onAccept, onDelete, onQty }: {
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs" style={{ color: 'var(--muted)' }}>
             <span>{a.district}</span>
+            {!a.request_id && <span className="chip">일반 배분</span>}
             {a.score !== null && <span className="chip">{Math.round(a.score)}점</span>}
             {a.source === 'ai_modified' && <span className="chip">AI→수정</span>}
             <span>{won(a.amount)}</span>
@@ -41,10 +42,12 @@ function Row({ a, accepted, onAccept, onDelete, onQty }: {
           <button className="btn btn-sm" onClick={onDelete} aria-label="이 배정 취소">취소</button>
         </div>
       </div>
-      {open && a.request_id && a.resource_id && (
+      {open && a.resource_id && (
         <div className="mt-1.5 space-y-1">
-          <div className="flex flex-wrap gap-1">{a.chips.map(c => <ChipView key={c.key} c={c} />)}</div>
-          <Explain requestId={a.request_id} resourceId={a.resource_id} />
+          {a.chips.length > 0 && <div className="flex flex-wrap gap-1">{a.chips.map(c => <ChipView key={c.key} c={c} />)}</div>}
+          {a.request_id
+            ? <Explain requestId={a.request_id} resourceId={a.resource_id} />
+            : <p className="text-xs" style={{ color: 'var(--muted)' }}>{a.reason_text || '도움 요청 없이 배분규칙·점수 가중치 기준으로 배정한 일반 배분입니다.'}</p>}
         </div>
       )}
     </li>

@@ -13,7 +13,7 @@ from .. import config
 from ..db.models import Allocation, Request, Resource
 from ..matching import eligibility as el
 from ..matching.context import DONE, MatchContext
-from ..matching.engine import evaluate_pair
+from ..matching.engine import evaluate_pair, evaluate_person_pair
 from . import audit
 
 
@@ -64,18 +64,28 @@ def sync_request_status(s: Session, req: Request) -> None:
         req.status = "fulfilled" if el.request_types(req) <= covered else "matched"
 
 
-def create_draft(s: Session, request_id: int, resource_id: int, qty: int = 1, source: str = "manual",
+def create_draft(s: Session, request_id: int | None, resource_id: int, qty: int = 1, source: str = "manual",
                  rule_override_note: str = "", batch_id: int | None = None, month: str | None = None,
                  strategy: float | None = None, ctx: MatchContext | None = None, actor: str = "local",
-                 precomputed: dict | None = None) -> Allocation:
+                 precomputed: dict | None = None, person_id: int | None = None) -> Allocation:
     if qty < 1:
         raise AllocationError("수량은 1 이상이어야 합니다")
     ctx = ctx or MatchContext.build(s, month=month)
-    if request_id not in ctx.requests:
-        raise AllocationError("열린 요청이 아닙니다", [{"code": "REQUEST_CLOSED", "message": "처리되었거나 없는 요청", "overridable": False}])
     if resource_id not in ctx.resources:
         raise AllocationError("존재하지 않는 자원입니다")
-    ev = precomputed or evaluate_pair(ctx, request_id, resource_id, strategy)
+    res = ctx.resources[resource_id]
+    if request_id is not None:
+        if request_id not in ctx.requests:
+            raise AllocationError("열린 요청이 아닙니다", [{"code": "REQUEST_CLOSED", "message": "처리되었거나 없는 요청", "overridable": False}])
+        req = ctx.requests[request_id]
+        pid, member_id = req.person_id, req.member_id
+        ev = precomputed or evaluate_pair(ctx, request_id, resource_id, strategy)
+    else:
+        if person_id is None:
+            raise AllocationError("요청 또는 대상자를 지정하세요")
+        req = None
+        pid, member_id = person_id, None
+        ev = precomputed or evaluate_person_pair(ctx, pid, resource_id, strategy)
     violations = list(ev["violations"])
     if qty > ctx.stock_left(resource_id) and not any(v["code"] == "NO_STOCK" for v in violations):
         violations.append({"code": "NO_STOCK", "message": f"남은 재고({ctx.stock_left(resource_id)})보다 많습니다", "overridable": False})
@@ -85,20 +95,23 @@ def create_draft(s: Session, request_id: int, resource_id: int, qty: int = 1, so
     if violations and not rule_override_note.strip():
         raise OverrideRequired("규칙 예외 사유가 필요합니다", violations)
 
-    req, res = ctx.requests[request_id], ctx.resources[resource_id]
+    breakdown = {"factors": ev["factors"], "contrib": ev["contrib"], "chips": ev["chips"],
+                 "category_match": ev["category_match"], "cosine": ev["cosine"], "version": config.SCORE_VERSION}
+    if req is None:
+        breakdown["mode"] = "general"
     a = Allocation(
-        resource_id=res.id, request_id=req.id, person_id=req.person_id, member_id=req.member_id, qty=qty,
+        resource_id=res.id, request_id=req.id if req else None, person_id=pid, member_id=member_id, qty=qty,
         amount=qty * res.unit_price, status="draft", source=source, score=ev["score"],
-        score_breakdown={"factors": ev["factors"], "contrib": ev["contrib"], "chips": ev["chips"],
-                         "category_match": ev["category_match"], "cosine": ev["cosine"], "version": config.SCORE_VERSION},
+        score_breakdown=breakdown,
         rule_override_note=rule_override_note.strip(), violations=[v["code"] for v in violations],
         batch_id=batch_id, month=ctx.month, created_by=actor, **_snapshot(res),
     )
     s.add(a)
     s.flush()
-    ctx.add_draft(req.person_id, res.type, req.id, res.id, qty)
-    audit.log(s, "draft.create", "allocation", a.id, after={"request_id": request_id, "resource_id": resource_id,
-                                                           "source": source, "violations": a.violations}, actor=actor)
+    ctx.add_draft(pid, res.type, req.id if req else None, res.id, qty)
+    audit.log(s, "draft.create", "allocation", a.id, after={"request_id": request_id, "person_id": pid,
+                                                           "resource_id": resource_id, "source": source,
+                                                           "violations": a.violations}, actor=actor)
     return a
 
 
@@ -138,9 +151,9 @@ def update_draft(s: Session, draft_id: int, qty: int | None = None, rule_overrid
     return a
 
 
-def move_draft(s: Session, draft_id: int, new_request_id: int, rule_override_note: str = "",
-               actor: str = "local") -> Allocation:
-    """초안을 다른 사람(요청)으로 옮긴다. AI 제안이었다면 ai_modified 로 기록."""
+def move_draft(s: Session, draft_id: int, new_request_id: int | None = None, rule_override_note: str = "",
+               actor: str = "local", new_person_id: int | None = None) -> Allocation:
+    """초안을 다른 요청 또는 일반 대상자로 옮긴다. AI 제안이었다면 ai_modified 로 기록."""
     old = get_draft(s, draft_id)
     ctx = MatchContext.build(s, month=old.month, exclude_alloc_ids={old.id})
     src = "ai_modified" if old.source in ("ai", "ai_modified") else "manual"
@@ -148,8 +161,9 @@ def move_draft(s: Session, draft_id: int, new_request_id: int, rule_override_not
     s.delete(old)
     s.flush()
     new = create_draft(s, new_request_id, rid, qty=qty, source=src, rule_override_note=rule_override_note,
-                       batch_id=batch, ctx=ctx, actor=actor)
-    audit.log(s, "draft.move", "allocation", new.id, before={"old_draft": draft_id}, after={"request_id": new_request_id}, actor=actor)
+                       batch_id=batch, ctx=ctx, actor=actor, person_id=new_person_id)
+    audit.log(s, "draft.move", "allocation", new.id, before={"old_draft": draft_id},
+              after={"request_id": new_request_id, "person_id": new_person_id}, actor=actor)
     return new
 
 
@@ -162,15 +176,16 @@ def list_drafts(s: Session, month: str | None = None) -> list[Allocation]:
 
 def _validate_commit_draft(ctx: MatchContext, d: Allocation, req: Request | None, res: Resource | None,
                            versions: dict[int, int], touched_resources: set[int]) -> list[dict]:
-    if res is None or req is None:
-        return [{"code": "MISSING", "message": "자원 또는 요청이 삭제되었습니다", "overridable": False}]
+    if res is None or (d.request_id is not None and req is None) or (d.request_id is None and d.person_id not in ctx.persons):
+        return [{"code": "MISSING", "message": "자원 또는 요청/대상자가 삭제되었습니다", "overridable": False}]
     problems: list[dict] = []
     if d.resource_id in versions and versions[d.resource_id] != res.version and d.resource_id not in touched_resources:
         problems.append({"code": "VERSION_CONFLICT", "message": "다른 사용자가 이 자원을 변경했습니다. 카드를 다시 계산하세요", "overridable": False})
     if d.qty > ctx.stock_left(res.id):
         problems.append({"code": "NO_STOCK", "message": "확정 시점에 재고가 부족합니다", "overridable": False})
     ctx.month = d.month
-    for v in el.check(ctx, req, res):
+    raw_violations = el.check(ctx, req, res) if req is not None else el.check_person(ctx, d.person_id, res)
+    for v in raw_violations:
         if v.code in ("NO_STOCK", "REQUEST_DRAFTED", "DUPLICATE_TYPE_DRAFT"):
             continue
         if v.overridable and d.rule_override_note.strip():
@@ -214,7 +229,7 @@ def commit(s: Session, draft_ids: list[int] | None = None, month: str | None = N
         if problems:
             conflicts.append({"draft_id": d.id, "problems": problems})
             continue
-        assert res is not None and req is not None
+        assert res is not None
         d.status = "confirmed"
         d.confirmed_at = datetime.now()
         d.allocate_date = today
@@ -223,7 +238,8 @@ def commit(s: Session, draft_ids: list[int] | None = None, month: str | None = N
         ctx.add_done(d.person_id, d.type, today, d.amount, res.id, d.qty, d.month)
         ctx.draft_by_person_type.pop((d.person_id, d.type), None)
         confirmed.append(d.id)
-        sync_request_status(s, req)
+        if req is not None:
+            sync_request_status(s, req)
 
     if all_or_nothing and conflicts:
         s.rollback()

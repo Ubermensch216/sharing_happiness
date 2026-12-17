@@ -8,7 +8,7 @@ import { Icon, TypeIcon, ChipView, Sparkles, TriangleAlert, Check, Clock, Lock }
 /** 배정 불가 표시(자물쇠). 스크린리더에는 글자로 알린다. */
 const Locked = () => <><Icon as={Lock} size={13} /><span className="sr-only">배정 불가</span></>
 
-function Sticker({ a, accepted, onOpen }: { a: AllocationData; accepted: boolean; onOpen: () => void }) {
+export function Sticker({ a, accepted, onOpen }: { a: AllocationData; accepted: boolean; onOpen: () => void }) {
   const drag = useDraggable({ id: `draft-${a.id}`, data: { kind: 'draft', id: a.id, request_id: a.request_id } })
   const ai = a.source === 'ai'
   return (

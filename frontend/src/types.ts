@@ -35,14 +35,38 @@ export interface Board {
   month: string; today: string
   resources: ResourceCardData[]; requests: PersonCardData[]
   drafts: AllocationData[]; confirmed: AllocationData[]
-  progress: { confirmed: number; drafts: number; open_requests: number; percent: number; completed_resources: number }
+  progress: { confirmed: number; drafts: number; open_requests: number; active_persons?: number; percent: number; completed_resources: number }
   settings: { max_monthly_allocations: number; cooldown_months: number; strategy: number; weights: Record<string, number> }
 }
 
 export interface Candidate {
-  request_id: number; person_id: number; resource_id: number; eligible: boolean; overridable: boolean
+  request_id: number | null; person_id: number; resource_id: number; eligible: boolean; overridable: boolean
   violations: Violation[]; score: number; factors: Record<string, number>; contrib: Record<string, number>
   category_match: boolean; cosine: number | null; chips: Chip[]
+}
+
+export interface GeneralPersonCardData {
+  id: number
+  name: string
+  gender: string
+  birth_date: string | null
+  district: string
+  protection_class: string
+  qualifications: string[]
+  qualification_class: string
+  household_size: number | null
+  disability_type: string
+  disability_grade: string
+  medical_aid: string
+  household_note: string
+  open_request_count: number
+  month_count: number
+  count_12m: number
+  amount_12m: number
+  last_date: string | null
+  base_score: number
+  draft_ids: number[]
+  candidate?: Candidate | null
 }
 
 export interface CodeTable {

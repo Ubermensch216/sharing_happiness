@@ -11,13 +11,13 @@ import time
 from dataclasses import dataclass
 
 from . import eligibility as el
-from .context import MatchContext
-from .scoring import effective_weights, request_factors, score_pair
+from .context import MatchContext, is_dropped, is_member
+from .scoring import effective_weights, request_factors, score_pair, score_person
 
 
 @dataclass
 class Pair:
-    request_id: int
+    request_id: int | None
     person_id: int
     resource_id: int
     type: str
@@ -41,6 +41,33 @@ def build_pairs(ctx: MatchContext, weights: dict, resource_ids: set[int] | None,
             sc = score_pair(ctx, req, res, weights, rfs[rid])["score"]
             if sc >= min_score:
                 pairs.append(Pair(rid, req.person_id, res.id, res.type, sc))
+    return pairs
+
+
+def build_general_pairs(ctx: MatchContext, weights: dict, resource_ids: set[int] | None, types: set[str] | None,
+                        min_score: float) -> list[Pair]:
+    """요청 없는 일반 대상자 중 배분규칙을 통과하고 가중치 점수가 기준 이상인 후보 쌍을 산출."""
+    active_pids = [pid for pid, p in ctx.persons.items() if not is_dropped(p) and not is_member(p)]
+    pairs: list[Pair] = []
+    for res in ctx.resources.values():
+        if resource_ids is not None and res.id not in resource_ids:
+            continue
+        if types and res.type not in types:
+            continue
+        stock = ctx.stock_left(res.id)
+        if stock <= 0:
+            continue
+        cands: list[tuple[float, int]] = []
+        for pid in active_pids:
+            if el.check_person(ctx, pid, res):
+                continue
+            sc = score_person(ctx, pid, res, weights)["score"]
+            if sc >= min_score:
+                cands.append((sc, pid))
+        cands.sort(key=lambda x: (-x[0], x[1]))
+        limit = max(stock * 4, 40)
+        for sc, pid in cands[:limit]:
+            pairs.append(Pair(None, pid, res.id, res.type, sc))
     return pairs
 
 
@@ -86,7 +113,10 @@ def solve_greedy(ctx: MatchContext, pairs: list[Pair], fair_decay: float) -> lis
             taken_pt.add((best.person_id, best.type))
             month_used[best.person_id] = month_used.get(best.person_id, 0) + 1
             got[best.person_id] = got.get(best.person_id, 0) + 1
-            by_res[rid] = [p for p in by_res[rid] if p.request_id != best.request_id]
+            if best.request_id is not None:
+                by_res[rid] = [p for p in by_res[rid] if p.request_id != best.request_id]
+            else:
+                by_res[rid] = [p for p in by_res[rid] if p.person_id != best.person_id]
             left -= 1
     return chosen
 
@@ -206,7 +236,8 @@ def solve_flow(ctx: MatchContext, pairs: list[Pair]) -> list[Pair]:
         chosen = _solve_flow_once(ctx, cur)
         by_req: dict[int, list[Pair]] = {}
         for p in chosen:
-            by_req.setdefault(p.request_id, []).append(p)
+            if p.request_id is not None:
+                by_req.setdefault(p.request_id, []).append(p)
         dups = {rq: ps for rq, ps in by_req.items() if len(ps) > 1}
         if not dups:
             return chosen
@@ -232,14 +263,39 @@ def solve(ctx: MatchContext, pairs: list[Pair], strategy: float, solver: str = "
 
 
 def autopilot_plan(ctx: MatchContext, strategy: float | None = None, resource_ids: list[int] | None = None,
-                   types: list[str] | None = None, solver: str = "flow") -> dict:
+                   types: list[str] | None = None, solver: str = "flow", include_general: bool = False) -> dict:
     t0 = time.perf_counter()
     st = ctx.settings["strategy"] if strategy is None else strategy
     weights = effective_weights(ctx.settings, st)
-    pairs = build_pairs(ctx, weights, set(resource_ids) if resource_ids else None,
-                        set(types) if types else None, float(ctx.settings["min_auto_score"]))
-    chosen, used = solve(ctx, pairs, st, solver)
-    prio = _resource_priority(ctx, pairs)
-    chosen.sort(key=lambda p: (prio.get(p.resource_id, (9, 0, 0)), -p.score, p.request_id))
-    return {"pairs": chosen, "candidate_pairs": len(pairs), "solver": used, "strategy": st,
+    r_set = set(resource_ids) if resource_ids else None
+    t_set = set(types) if types else None
+    min_score = float(ctx.settings["min_auto_score"])
+
+    pairs_req = build_pairs(ctx, weights, r_set, t_set, min_score)
+    chosen_req, used = solve(ctx, pairs_req, st, solver)
+
+    pairs_gen: list[Pair] = []
+    chosen_gen: list[Pair] = []
+    if include_general:
+        snap = (
+            dict(ctx.month_count),
+            dict(ctx.draft_by_person_type),
+            dict(ctx.draft_by_request),
+            dict(ctx.draft_qty_by_resource),
+        )
+        try:
+            for p in chosen_req:
+                ctx.add_draft(p.person_id, p.type, p.request_id, p.resource_id, 1)
+            pairs_gen = build_general_pairs(ctx, weights, r_set, t_set, min_score)
+            chosen_gen, used_gen = solve(ctx, pairs_gen, st, solver)
+            if used_gen != "flow":
+                used = used_gen
+        finally:
+            ctx.month_count, ctx.draft_by_person_type, ctx.draft_by_request, ctx.draft_qty_by_resource = snap
+
+    all_pairs = pairs_req + pairs_gen
+    chosen = chosen_req + chosen_gen
+    prio = _resource_priority(ctx, all_pairs)
+    chosen.sort(key=lambda p: (prio.get(p.resource_id, (9, 0, 0)), p.request_id is None, -p.score, p.request_id or 0, p.person_id))
+    return {"pairs": chosen, "candidate_pairs": len(all_pairs), "solver": used, "strategy": st,
             "elapsed_ms": int((time.perf_counter() - t0) * 1000)}

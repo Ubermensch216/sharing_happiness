@@ -1,7 +1,9 @@
 """매칭 보드: 보드 데이터, 후보 산출, 초안·확정, 자동 배치."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request as HttpRequest
 from fastapi.responses import JSONResponse
@@ -12,8 +14,11 @@ from sqlalchemy.orm import Session
 from .. import config
 from ..db.models import Allocation, Person, Request
 from ..matching import eligibility as el
-from ..matching.context import DONE, MatchContext
-from ..matching.engine import candidates_for_request, candidates_for_resource, preview_for_request
+from ..matching.context import DONE, MatchContext, is_dropped, is_member
+from ..matching.engine import (
+    candidates_for_person, candidates_for_request, candidates_for_resource, evaluate_person_pair, preview_for_request,
+)
+from ..matching.scoring import effective_weights, person_base_factors
 from ..services import allocation as svc
 from ..services import audit, autopilot, backup, catalog
 from ..services.roster import household_head
@@ -49,6 +54,7 @@ def board(month: str | None = None, db: Session = Depends(get_db)):
                 for r in ctx.requests.values()]
     requests.sort(key=lambda r: (-r["wait_days"], r["id"]))
     confirmed = list(db.scalars(select(Allocation).where(Allocation.status.in_(DONE), Allocation.month == month).order_by(Allocation.id.desc())))
+    active_persons = sum(1 for p in ctx.persons.values() if not is_dropped(p) and not is_member(p))
     n_conf, n_open = len(confirmed), len(requests)
     return {
         "month": month, "today": ctx.today.isoformat(),
@@ -56,15 +62,158 @@ def board(month: str | None = None, db: Session = Depends(get_db)):
         "drafts": [ser.allocation_out(a, type_icons=type_icons) for a in drafts],
         "confirmed": [ser.allocation_out(a, type_icons=type_icons) for a in confirmed[:200]],
         "progress": {"confirmed": n_conf, "drafts": len(drafts), "open_requests": n_open,
+                     "active_persons": active_persons,
                      "percent": round(100 * n_conf / (n_conf + n_open), 1) if (n_conf + n_open) else 0.0,
                      "completed_resources": completed},
         "settings": {k: v for k, v in ctx.settings.items() if k in ("max_monthly_allocations", "cooldown_months", "strategy", "weights")},
     }
 
 
+def _yymmdd_dates(raw: str) -> set[date]:
+    if not re.fullmatch(r"\d{6}", raw):
+        return set()
+    yy, mm, dd = int(raw[:2]), int(raw[2:4]), int(raw[4:6])
+    out: set[date] = set()
+    for century in (1900, 2000):
+        try:
+            out.add(date(century + yy, mm, dd))
+        except ValueError:
+            pass
+    return out
+
+
+@router.get("/board/persons")
+def board_persons(
+    month: str | None = None,
+    q: str = "",
+    protection: str = "",
+    qualification_class: str = "",
+    district: str = "",
+    resource_id: int | None = None,
+    strategy: float | None = None,
+    eligible_only: bool = False,
+    sort: str = "auto",
+    page: int = 1,
+    size: int = 30,
+    db: Session = Depends(get_db),
+):
+    """일반 배분용 전체 대상자 조회: 배분규칙·점수 가중치 기반 우선순위·적합도 산출."""
+    month = config.default_month(month)
+    ctx = MatchContext.build(db, month=month, with_vectors=False)
+    if resource_id is not None and resource_id not in ctx.resources:
+        raise HTTPException(404, "자원을 찾을 수 없습니다")
+
+    w = effective_weights(ctx.settings, strategy)
+    vf_sum = w["vulnerability"] + w["fairness"]
+    wv = (w["vulnerability"] / vf_sum) if vf_sum > 0 else 0.5
+    wf = (w["fairness"] / vf_sum) if vf_sum > 0 else 0.5
+
+    q_clean = q.strip()
+    q_dates = _yymmdd_dates(q_clean)
+    member_head_hashes: set[str] = set()
+    if q_clean:
+        for m in ctx.persons.values():
+            if is_member(m) and m.head_rrn_hash and (
+                q_clean in (m.name or "") or (m.birth_date in q_dates)
+            ):
+                member_head_hashes.add(m.head_rrn_hash)
+
+    open_req_cnt: dict[int, int] = defaultdict(int)
+    for req in ctx.requests.values():
+        open_req_cnt[req.person_id] += 1
+
+    last_done_date: dict[int, date] = {}
+    for pid, entries in ctx.done_hist.items():
+        dates = [d for _t, d, _amt in entries if d is not None]
+        if dates:
+            last_done_date[pid] = max(dates)
+
+    gen_drafts: dict[int, list[int]] = defaultdict(list)
+    for a in svc.list_drafts(db, month):
+        if a.request_id is None:
+            gen_drafts[a.person_id].append(a.id)
+
+    rows = []
+    eligible_total = 0
+    for p in ctx.persons.values():
+        if is_dropped(p) or is_member(p):
+            continue
+        if protection and p.protection_class != protection:
+            continue
+        if qualification_class:
+            want_cls = "" if qualification_class == "none" else qualification_class
+            if (p.qualification_class or "") != want_cls:
+                continue
+        if district and (p.district or "") != district:
+            continue
+        if q_clean:
+            fields = (p.name, p.district, p.phone, p.mobile, p.address, p.qualification, p.household_note, p.head_name)
+            matched = any(q_clean in (f or "") for f in fields) or (p.birth_date in q_dates) or (
+                bool(p.head_rrn_hash) and p.head_rrn_hash in member_head_hashes
+            )
+            if not matched:
+                continue
+
+        vul, fairness = person_base_factors(ctx, p.id)
+        base_score = round(100.0 * (wv * vul + wf * fairness), 2)
+        cand = evaluate_person_pair(ctx, p.id, resource_id, strategy) if resource_id is not None else None
+        if cand is not None and cand["eligible"]:
+            eligible_total += 1
+        if eligible_only and cand is not None and not cand["eligible"]:
+            continue
+
+        cnt_12m = ctx.count_12m.get(p.id, 0)
+        amt_12m = int(ctx.amount_12m.get(p.id, 0))
+        rows.append({
+            "id": p.id,
+            "name": p.name,
+            "gender": p.gender or "",
+            "birth_date": ser.d(p.birth_date),
+            "district": p.district or "",
+            "protection_class": p.protection_class,
+            "qualifications": list(p.qualifications or []),
+            "qualification_class": p.qualification_class or "",
+            "household_size": p.household_size,
+            "disability_type": p.disability_type or "",
+            "disability_grade": p.disability_grade or "",
+            "medical_aid": p.medical_aid or "",
+            "household_note": p.household_note or "",
+            "open_request_count": open_req_cnt.get(p.id, 0),
+            "month_count": ctx.person_month_count(p.id),
+            "count_12m": cnt_12m,
+            "amount_12m": amt_12m,
+            "last_date": ser.d(last_done_date.get(p.id)),
+            "base_score": base_score,
+            "draft_ids": gen_drafts.get(p.id, []),
+            "candidate": cand,
+        })
+
+    if resource_id is not None and sort in ("auto", "fit"):
+        rows.sort(key=lambda x: (not x["candidate"]["eligible"], not x["candidate"]["overridable"],
+                                 -x["candidate"]["score"], x["name"], x["id"]))
+    elif sort == "name":
+        rows.sort(key=lambda x: (x["name"], x["id"]))
+    elif sort == "fairness":
+        rows.sort(key=lambda x: (x["count_12m"], x["amount_12m"], -x["base_score"], x["name"], x["id"]))
+    else:
+        rows.sort(key=lambda x: (-x["base_score"], x["count_12m"], x["amount_12m"], x["name"], x["id"]))
+
+    size = max(1, min(100, size))
+    page = max(1, page)
+    start = (page - 1) * size
+    return {
+        "total": len(rows),
+        "eligible_total": eligible_total if resource_id is not None else len(rows),
+        "page": page,
+        "size": size,
+        "items": rows[start:start + size],
+    }
+
+
 class CandidatesIn(BaseModel):
     resource_id: int | None = None
     request_id: int | None = None
+    person_id: int | None = None
     strategy: float | None = Field(default=None, ge=0, le=1)
     month: str | None = None
     with_requests: bool = False      # 자원 기준일 때 요청자 정보와 자원 현황을 함께 돌려준다(입고 즉시 배분 창)
@@ -72,8 +221,9 @@ class CandidatesIn(BaseModel):
 
 @router.post("/match/candidates")
 def candidates(body: CandidatesIn, db: Session = Depends(get_db)):
-    if (body.resource_id is None) == (body.request_id is None):
-        raise HTTPException(422, "resource_id 또는 request_id 중 하나만 지정하세요")
+    chosen = sum(x is not None for x in (body.resource_id, body.request_id, body.person_id))
+    if chosen != 1:
+        raise HTTPException(422, "resource_id, request_id, person_id 중 하나만 지정하세요")
     ctx = MatchContext.build(db, month=config.default_month(body.month))
     if body.resource_id is not None:
         if body.resource_id not in ctx.resources:
@@ -87,6 +237,10 @@ def candidates(body: CandidatesIn, db: Session = Depends(get_db)):
         res = ctx.resources[body.resource_id]
         return {"direction": "resource", "items": items,
                 "resource": ser.resource_out(res, ctx, cat_labels=catalog.category_labels(db))}
+    if body.person_id is not None:
+        if body.person_id not in ctx.persons:
+            raise HTTPException(404, "대상자를 찾을 수 없습니다")
+        return {"direction": "person", "items": candidates_for_person(ctx, body.person_id, body.strategy)}
     if body.request_id not in ctx.requests:
         raise HTTPException(404, "열린 요청을 찾을 수 없습니다")
     return {"direction": "request", "items": candidates_for_request(ctx, body.request_id, body.strategy)}
@@ -154,7 +308,8 @@ def match_preview(body: MatchPreviewIn, db: Session = Depends(get_db)):
 
 # ---------------- 초안 ----------------
 class DraftIn(BaseModel):
-    request_id: int
+    request_id: int | None = None
+    person_id: int | None = None
     resource_id: int
     qty: int = 1
     rule_override_note: str = ""
@@ -167,20 +322,23 @@ class DraftPatch(BaseModel):
 
 
 class MoveIn(BaseModel):
-    request_id: int
+    request_id: int | None = None
+    person_id: int | None = None
     rule_override_note: str = ""
 
 
 @router.post("/allocations/drafts")
 def draft_create(body: DraftIn, request: HttpRequest, db: Session = Depends(get_db)):
+    if body.request_id is None and body.person_id is None:
+        raise HTTPException(422, "request_id 또는 person_id 중 하나를 지정하세요")
     try:
         a = svc.create_draft(db, body.request_id, body.resource_id, body.qty, rule_override_note=body.rule_override_note,
-                             month=config.default_month(body.month), actor=actor(request))
+                             month=config.default_month(body.month), actor=actor(request), person_id=body.person_id)
     except svc.AllocationError as e:
         db.rollback()
         return _alloc_error(e)
     db.commit()
-    return ser.allocation_out(a)
+    return ser.allocation_out(a, type_icons=catalog.type_icons(db))
 
 
 @router.patch("/allocations/drafts/{draft_id}")
@@ -191,18 +349,21 @@ def draft_update(draft_id: int, body: DraftPatch, request: HttpRequest, db: Sess
         db.rollback()
         return _alloc_error(e)
     db.commit()
-    return ser.allocation_out(a)
+    return ser.allocation_out(a, type_icons=catalog.type_icons(db))
 
 
 @router.post("/allocations/drafts/{draft_id}/move")
 def draft_move(draft_id: int, body: MoveIn, request: HttpRequest, db: Session = Depends(get_db)):
+    if body.request_id is None and body.person_id is None:
+        raise HTTPException(422, "request_id 또는 person_id 중 하나를 지정하세요")
     try:
-        a = svc.move_draft(db, draft_id, body.request_id, body.rule_override_note, actor(request))
+        a = svc.move_draft(db, draft_id, body.request_id, body.rule_override_note, actor(request),
+                           new_person_id=body.person_id)
     except svc.AllocationError as e:
         db.rollback()
         return _alloc_error(e)
     db.commit()
-    return ser.allocation_out(a)
+    return ser.allocation_out(a, type_icons=catalog.type_icons(db))
 
 
 @router.delete("/allocations/drafts/{draft_id}")
@@ -299,12 +460,13 @@ class AutopilotIn(BaseModel):
     types: list[str] | None = None
     solver: str = "flow"
     replace_ai_drafts: bool = True
+    include_general: bool = False
 
 
 @router.post("/match/autopilot")
 def run_autopilot(body: AutopilotIn, request: HttpRequest, db: Session = Depends(get_db)):
     out = autopilot.run(db, body.month, body.strategy, body.resource_ids, body.types, body.solver,
-                        body.replace_ai_drafts, actor(request))
+                        body.replace_ai_drafts, actor(request), include_general=body.include_general)
     db.commit()
     return out
 

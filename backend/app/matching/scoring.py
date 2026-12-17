@@ -98,14 +98,46 @@ def score_pair(ctx: MatchContext, req: Request, res: Resource, weights: dict[str
             "category_match": cat_match, "cosine": None if cos is None else round(cos, 3), "chips": chips}
 
 
-def _chips(rf: ReqFactors, protection: str, x: dict[str, float], cat_match: bool, contrib: dict[str, float]) -> list[dict]:
+_PERSON_FACTORS = ("vulnerability", "fairness", "proximity")
+
+
+def person_base_factors(ctx: MatchContext, person_id: int) -> tuple[float, float]:
+    """요청 없는 일반 대상자의 (취약도, 공평성) 기본 점수 요소(0~1)."""
+    person = ctx.persons[person_id]
+    pw = {p["name"]: p["weight"] for p in ctx.settings.get("protection_classes") or []} or PROTECTION_WEIGHT
+    disability_bonus = 0.1 if (person.disability_type or "").strip() else 0.0
+    vul = min(1.0, pw.get(person.protection_class, 0.3) + disability_bonus)
+    amt, cnt = ctx.amount_12m.get(person.id, 0.0), ctx.count_12m.get(person.id, 0)
+    fa = 1.0 - min(1.0, amt / (2 * ctx.mean_amount)) if ctx.mean_amount > 0 else 1.0
+    fc = 1.0 - min(1.0, cnt / (2 * ctx.mean_count)) if ctx.mean_count > 0 else 1.0
+    return vul, 0.5 * fa + 0.5 * fc
+
+
+def score_person(ctx: MatchContext, person_id: int, res: Resource, weights: dict[str, float]) -> dict:
+    """일반 배분용 3요소(취약도·공평성·근접성) 가중치 정규화 적합도."""
+    person = ctx.persons[person_id]
+    vul, fairness = person_base_factors(ctx, person_id)
+    prox = proximity(ctx, person.district, res)
+    x = {"need": 0.0, "urgency": 0.0, "vulnerability": vul, "fairness": fairness, "proximity": prox}
+    w_sum = sum(weights.get(k, 0.0) for k in _PERSON_FACTORS)
+    gw = {k: (weights.get(k, 0.0) / w_sum if w_sum > 0 else 1.0 / len(_PERSON_FACTORS)) for k in _PERSON_FACTORS}
+    contrib = {k: (round(100.0 * gw[k] * x[k], 2) if k in gw else 0.0) for k in FACTORS}
+    total = round(sum(contrib.values()), 2)
+    vul_label = f"{person.protection_class} · 장애" if (person.disability_type or "").strip() else person.protection_class
+    chips = _chips(None, vul_label, x, False, contrib, keys=_PERSON_FACTORS)
+    return {"score": total, "factors": {k: round(v, 3) for k, v in x.items()}, "contrib": contrib,
+            "category_match": False, "cosine": None, "chips": chips}
+
+
+def _chips(rf: ReqFactors | None, protection: str, x: dict[str, float], cat_match: bool,
+           contrib: dict[str, float], keys: tuple[str, ...] = FACTORS) -> list[dict]:
     """기여도 상위 3개를 사람이 읽는 설명 칩으로."""
     cand = []
-    for k in FACTORS:
+    for k in keys:
         if k == "need":
             label = "세부분류 일치" if cat_match else ("유형 일치" if x["need"] >= 0.6 else "유형 불일치")
         elif k == "urgency":
-            label = f"{rf.wait_days}일 대기"
+            label = f"{rf.wait_days}일 대기" if rf else "즉시 배정"
         elif k == "vulnerability":
             label = protection
         elif k == "fairness":

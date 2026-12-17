@@ -129,8 +129,10 @@ ollama pull bge-m3
 
 명절 물품처럼 한꺼번에 많이 들어온 자원을 여러 사람에게 나눌 때 쓰는 작업판입니다. 평소 들어오는 자원은 `자원` 화면에서 등록하면서 바로 배분합니다.
 
-- **왼쪽 자원 덱 & AI 자동 배치**: 위쪽 **AI 자동 배치** 패널에서 대상 유형과 전략 슬라이더(`긴급 우선 ↔ 공평 분배`)를 고르고 실행하면, 수학적 최적화(Min-Cost Max-Flow)로 전체 배분안을 1초 안에 내놓습니다. 자원 카드를 누르거나 집으면 남은 수량 게이지와 유통기한 D-day가 보입니다.
-- **가운데 도움 요청**: 자원 카드를 고르거나 끌면 **잘 맞는 사람일수록 카드가 초록색으로 빛납니다.** 쿨다운·월 한도·유형 불일치로 지금 줄 수 없는 사람에게는 🔒 아이콘과 이유가 표시됩니다.
+- **왼쪽 자원 덱(2열) & AI 자동 배치**: 왼쪽 자원 덱은 2열 카드 배치로 보유 자원을 한눈에 넓게 보여 줍니다. 위쪽 **AI 자동 배치** 패널에서 대상 유형, 전략 슬라이더(`긴급 우선 ↔ 공평 분배`), 그리고 **남은 자원 일반 대상자 자동 선정** 여부를 고르고 실행하면, 수학적 최적화(Min-Cost Max-Flow)로 전체 배분안을 1초 안에 내놓습니다. 자원 카드를 누르거나 집으면 남은 수량 게이지와 유통기한 D-day가 보입니다.
+- **가운데 도움 요청(우선) · 일반 배분(전체 대상자)**: 상단 탭으로 **도움 요청**(우선 기본 표시)과 **일반 배분 · 전체**(도움 요청이 없어도 모든 대상자를 검색·필터링해 재량 배정)를 구분해 다룹니다.
+  - 도움 요청이 없거나 재고가 남을 때도 **일반 배분** 탭에서는 배분규칙(쿨다운·월 한도·중복·명단 제외·가구주 기준)과 점수 가중치(보호구분 취약도+장애·공평성·근접성)를 그대로 반영해 대상자 우선순위와 적합도를 계산하므로 담당 공무원이 적격 대상을 쉽게 찾아 드래그 또는 `+ 배정`으로 매칭할 수 있습니다.
+  - 자원 카드를 고르거나 끌면 **잘 맞는 사람일수록 카드가 초록색으로 빛납니다.** 쿨다운·월 한도·유형 불일치로 지금 줄 수 없는 사람에게는 🔒 아이콘과 이유가 표시됩니다.
   - **드래그 조작**: 자원을 사람에게 놓기(끄는 동안 숫자키 `1~9`나 마우스 휠로 수량 조절), 자원을 유형 레인에 놓기(그 유형에서 가장 잘 맞는 사람에게 자동 배정), 사람을 자원 덱으로 끌기(그 사람에게 맞는 자원 순으로 정렬), 스티커를 다른 사람에게 옮기기, 휴지통에 놓아 취소하기.
   - **규칙 예외 배정**: 쿨다운이나 월 한도를 넘더라도 현장 판단이 필요하면 **예외 사유를 적고** 배정할 수 있습니다. 이 기록은 감사 로그에 남습니다. *(재고가 없거나 유통기한이 지난 자원은 배정할 수 없습니다.)*
   - **키보드로도 조작 가능**: `Tab`으로 이동 → `Space`로 집기 → 방향키로 옮기기 → `Space`로 놓기(`Esc`로 취소). `Ctrl+Z` / `Ctrl+Shift+Z`로 몇 번이든 되돌리고 다시 할 수 있습니다.
@@ -253,7 +255,7 @@ backend/app/
 frontend/src/
   components/ ui(고정 헤더/푸터 Modal·Field·BirthDateInput·Gauge·QtyStepper·StepBadge) · PersonFields(3섹션 통합 PersonForm) · Explain · OverrideDialog · icons · Toasts · ErrorBoundary
   features/   auth(AuthGate) · dashboard · intake(PersonPanel·PersonSummaryCard·RequestComposer·ResourceMatcher·MatchResourceCard·IntakeDock)
-              board(BoardPage·BoardFilters·DeckCard·PersonCard·Tray·AutopilotPanel·StickerDialog)
+              board(BoardPage·BoardFilters·DeckCard·PersonCard·GeneralPersonCard·Tray·AutopilotPanel·StickerDialog)
               registry(RegistryPage·RegistryEditors·RegistryTables·IntakeForms·AllotDialog·HistoryDialog·ImportPage·RosterReview) · review · settings(RulesPanel·CatalogPanel·SystemPanel·UpdatePanel)
 scripts/      setup.ps1(설치·복구) · start.ps1(실행, -Lan) · load_demo_data.ps1 · common.ps1(공용 함수)
               ※ 루트의 *.bat 은 이 스크립트를 부르는 ASCII 전용 실행 파일(CRLF). .ps1 은 UTF-8(BOM) 으로 저장

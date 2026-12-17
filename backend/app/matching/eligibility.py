@@ -54,23 +54,19 @@ def active_cooldown(ctx: MatchContext, person_id: int, type_code: str) -> tuple[
     return latest, avail, left
 
 
-def check(ctx: MatchContext, req: Request, res: Resource) -> list[Violation]:
-    v: list[Violation] = []
-    st = ctx.settings
-    pid = req.person_id
-
-    if is_dropped(ctx.persons.get(pid)):
+def _check_person_identity(ctx: MatchContext, pid: int, v: list[Violation]) -> None:
+    p = ctx.persons.get(pid)
+    if p is None:
+        v.append(Violation("PERSON_NOT_FOUND", "대상자를 찾을 수 없습니다", overridable=False))
+        return
+    if is_dropped(p):
         v.append(Violation("PERSON_DROPPED", "명단 제외된 대상자입니다(자원 연계 제외). 대상자 관리에서 복원하세요", overridable=False))
-    if is_member(ctx.persons.get(pid)):
+    if is_member(p):
         v.append(Violation("PERSON_MEMBER", "가구원은 대상자가 아닙니다. 가구주 앞으로 요청·배부하세요", overridable=False))
-    if req.status not in ("open", "matched"):
-        v.append(Violation("REQUEST_CLOSED", "이미 처리된 요청입니다", overridable=False))
-    if ctx.draft_by_request.get(req.id):
-        v.append(Violation("REQUEST_DRAFTED", "이미 이 요청에 초안이 배정되어 있습니다"))
 
-    if res.type not in request_types(req):
-        v.append(Violation("TYPE_MISMATCH", "요청 유형과 자원 유형이 다릅니다"))
 
+def _check_person_limits_and_stock(ctx: MatchContext, pid: int, res: Resource, v: list[Violation]) -> None:
+    st = ctx.settings
     # 쿨다운 (person_id 기준, 유형별 기간)
     cd = active_cooldown(ctx, pid, res.type)
     if cd is not None:
@@ -91,6 +87,27 @@ def check(ctx: MatchContext, req: Request, res: Resource) -> list[Violation]:
     # 유통기한
     if res.expires_at is not None and res.expires_at < ctx.today:
         v.append(Violation("EXPIRED", f"유통기한 만료 ({res.expires_at:%Y-%m-%d})", overridable=False))
+
+
+def check(ctx: MatchContext, req: Request, res: Resource) -> list[Violation]:
+    v: list[Violation] = []
+    pid = req.person_id
+    _check_person_identity(ctx, pid, v)
+    if req.status not in ("open", "matched"):
+        v.append(Violation("REQUEST_CLOSED", "이미 처리된 요청입니다", overridable=False))
+    if ctx.draft_by_request.get(req.id):
+        v.append(Violation("REQUEST_DRAFTED", "이미 이 요청에 초안이 배정되어 있습니다"))
+    if res.type not in request_types(req):
+        v.append(Violation("TYPE_MISMATCH", "요청 유형과 자원 유형이 다릅니다"))
+    _check_person_limits_and_stock(ctx, pid, res, v)
+    return v
+
+
+def check_person(ctx: MatchContext, person_id: int, res: Resource) -> list[Violation]:
+    """요청 없는 일반 배분용 자격 필터(대상자 적격성·쿨다운·중복·월 한도·재고·유통기한)."""
+    v: list[Violation] = []
+    _check_person_identity(ctx, person_id, v)
+    _check_person_limits_and_stock(ctx, person_id, res, v)
     return v
 
 

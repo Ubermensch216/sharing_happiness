@@ -6,7 +6,7 @@ from collections.abc import Callable
 from ..db.models import Request, Resource
 from . import eligibility as el
 from .context import MatchContext
-from .scoring import effective_weights, request_factors, score_pair
+from .scoring import effective_weights, request_factors, score_pair, score_person
 
 
 def _pair(ctx: MatchContext, req: Request, res: Resource, weights, rf=None) -> dict:
@@ -42,6 +42,38 @@ def candidates_for_request(ctx: MatchContext, request_id: int, strategy: float |
 def evaluate_pair(ctx: MatchContext, request_id: int, resource_id: int, strategy: float | None = None) -> dict:
     req, res = ctx.requests[request_id], ctx.resources[resource_id]
     return _pair(ctx, req, res, effective_weights(ctx.settings, strategy))
+
+
+def evaluate_person_pair(ctx: MatchContext, person_id: int, resource_id: int, strategy: float | None = None) -> dict:
+    """도움 요청이 없는 대상자와 자원의 일반 배분 자격·적합도 평가."""
+    res = ctx.resources[resource_id]
+    violations = el.check_person(ctx, person_id, res)
+    sc = score_person(ctx, person_id, res, effective_weights(ctx.settings, strategy))
+    return {
+        "request_id": None, "person_id": person_id, "resource_id": resource_id,
+        "eligible": not violations,
+        "overridable": all(v.overridable for v in violations),
+        "violations": [v.to_dict() for v in violations],
+        **sc,
+    }
+
+
+def candidates_for_person(ctx: MatchContext, person_id: int, strategy: float | None = None) -> list[dict]:
+    """일반 대상자 1명 기준으로 보유 자원 전체를 일반 배분 규칙·가중치 순으로 평가·정렬."""
+    w = effective_weights(ctx.settings, strategy)
+    out = []
+    for res in ctx.resources.values():
+        violations = el.check_person(ctx, person_id, res)
+        sc = score_person(ctx, person_id, res, w)
+        out.append({
+            "request_id": None, "person_id": person_id, "resource_id": res.id,
+            "eligible": not violations,
+            "overridable": all(v.overridable for v in violations),
+            "violations": [v.to_dict() for v in violations],
+            **sc,
+        })
+    out.sort(key=lambda c: (not c["eligible"], not c["overridable"], -c["score"], c["resource_id"]))
+    return out
 
 
 def preview_for_request(ctx: MatchContext, req: Request, serialize_resource: Callable[[Resource], dict], *,

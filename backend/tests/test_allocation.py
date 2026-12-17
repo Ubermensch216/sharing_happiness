@@ -137,3 +137,111 @@ def test_multi_need_request_stays_matched_until_all_covered(session):
     svc.create_draft(session, req.id, r_mf.id)
     svc.commit(session)
     assert session.get(Request, req.id).status == "fulfilled"
+
+
+def test_general_allocation_rules_weights_commit_and_cancel(session):
+    """요청 없는 일반 대상자 배분: 배분규칙(쿨다운·명단제외·가구원)과 점수 가중치·확정·취소 검증."""
+    from app.services.roster import ROSTER_DROPPED
+
+    p = f.person(session, "무요청대상", prot="기초수급")
+    dropped = f.person(session, "제외대상", prot="기초수급")
+    dropped.roster_status = ROSTER_DROPPED
+    member = f.person(session, "가구원", rrn="900101-1234567", head_rrn="540315-1042817", relation_to_head="자녀")
+    session.flush()
+    res = f.resource(session, qty=3, price=5000)
+
+    # 명단 제외 대상자와 가구원은 예외 사유가 있어도 하드 차단
+    with pytest.raises(AllocationError):
+        svc.create_draft(session, None, res.id, person_id=dropped.id, rule_override_note="강행")
+    with pytest.raises(AllocationError):
+        svc.create_draft(session, None, res.id, person_id=member.id, rule_override_note="강행")
+
+    # 정상 일반 대상자: request_id=None 으로 초안 생성, 3요소 가중치 점수 저장
+    d = svc.create_draft(session, None, res.id, person_id=p.id, month="2026-11")
+    assert d.request_id is None and d.person_id == p.id and d.score > 0
+    assert d.score_breakdown["mode"] == "general"
+    assert set(d.score_breakdown["contrib"]) == {"need", "urgency", "vulnerability", "fairness", "proximity"}
+    assert d.score_breakdown["contrib"]["need"] == 0.0 and d.score_breakdown["contrib"]["urgency"] == 0.0
+
+    # 확정 시 재고 차감 및 감사 로그 기록, 취소 시 재고 복구
+    out = svc.commit(session, [d.id], expected_versions={res.id: res.version})
+    assert out["confirmed"] == [d.id] and not out["conflicts"]
+    session.refresh(res)
+    assert res.qty_allocated == 1
+
+    # 동일 유형 쿨다운 내 재배정은 예외 사유 요구
+    res2 = f.resource(session, qty=2, price=5000)
+    with pytest.raises(OverrideRequired):
+        svc.create_draft(session, None, res2.id, person_id=p.id, month="2026-11")
+    d2 = svc.create_draft(session, None, res2.id, person_id=p.id, month="2026-11", rule_override_note="재량 추가 지원")
+    assert d2.violations == ["COOLDOWN"]
+
+    svc.cancel_confirmed(session, d.id, "반납")
+    session.refresh(res)
+    assert res.qty_allocated == 0
+
+
+def test_autopilot_prioritizes_requests_then_selects_general_by_rules_and_weights(session):
+    """2단계 자동 배치: 열린 도움 요청을 최우선 배정하고 남은 재고만 배분규칙·가중치 기준으로 일반 대상자 선정."""
+    from app.services import autopilot
+
+    req_person = f.person(session, "요청자", prot="일반")
+    gen_high = f.person(session, "기초수급자", prot="기초수급")
+    gen_low = f.person(session, "일반대상자", prot="일반")
+    gen_cooldown = f.person(session, "쿨다운대상자", prot="기초수급")
+    f.done_alloc(session, gen_cooldown, "MF", TODAY.replace(month=10, day=19))
+    req = f.request(session, req_person, "MF")
+    res = f.resource(session, qty=2, price=1000)
+
+    out = autopilot.run(session, month="2026-11", include_general=True)
+    assert out["stats"]["assigned_requests"] == 1
+    assert out["stats"]["assigned_general"] == 1
+    drafts = session.query(Allocation).filter_by(status="draft").all()
+    by_pid = {a.person_id: a for a in drafts}
+    assert req_person.id in by_pid and by_pid[req_person.id].request_id == req.id
+    # 쿨다운 대상자는 규칙에 의해 제외되고, 취약도 가중치가 높은 기초수급자가 일반보다 우선 선정된다
+    assert gen_high.id in by_pid and by_pid[gen_high.id].request_id is None
+    assert gen_low.id not in by_pid and gen_cooldown.id not in by_pid
+
+
+def test_board_persons_api_search_scoring_and_move(session):
+    """GET /api/board/persons 검색·적격 필터·점수 정렬 및 요청↔일반 초안 이동 E2E 검증."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
+    from app.db.session import init_db, make_engine
+    from app.main import create_app
+
+    e = make_engine(":memory:")
+    init_db(e)
+    sf = sessionmaker(bind=e, expire_on_commit=False)
+    app = create_app(session_factory=sf, start_ai=False, require_auth=False)
+    with TestClient(app) as c:
+        p1 = c.post("/api/persons", json={"name": "강기초", "protection_class": "기초수급", "district": "가동"}).json()["id"]
+        p2 = c.post("/api/persons", json={"name": "이일반", "protection_class": "일반", "district": "나동"}).json()["id"]
+        req_id = c.post("/api/requests", json={"person_id": p2, "type": "MF", "detail": "쌀 요청"}).json()["id"]
+        res_id = c.post("/api/resources", json={
+            "type": "MF", "category": "MF_RICE", "description": "백미 10kg", "qty_total": 5,
+            "donor": {"name": "기탁처", "addr": "서울시 가동 1-1"},
+        }).json()["id"]
+
+        b = c.get("/api/board").json()
+        assert b["progress"]["active_persons"] == 2
+
+        gp = c.get("/api/board/persons", params={"resource_id": res_id}).json()
+        assert gp["total"] == 2 and gp["eligible_total"] == 2
+        # 기초수급 + 같은 동(가동) 가중치 점수가 일반 + 다른 동보다 높다
+        assert gp["items"][0]["name"] == "강기초" and gp["items"][0]["candidate"]["eligible"] is True
+        assert gp["items"][0]["candidate"]["score"] > gp["items"][1]["candidate"]["score"]
+
+        # 일반 대상자 클릭 시 자원 후보 정렬 지원
+        cand_p = c.post("/api/match/candidates", json={"person_id": p1}).json()
+        assert cand_p["direction"] == "person" and cand_p["items"][0]["resource_id"] == res_id
+
+        # 일반 배분 초안 생성 → 요청자 카드로 이동 → 확정
+        d = c.post("/api/allocations/drafts", json={"person_id": p1, "resource_id": res_id, "qty": 1}).json()
+        assert d["request_id"] is None and d["person_id"] == p1
+        moved = c.post(f"/api/allocations/drafts/{d['id']}/move", json={"request_id": req_id}).json()
+        assert moved["request_id"] == req_id and moved["person_id"] == p2
+        cm = c.post("/api/allocations/commit", json={"draft_ids": [moved["id"]]}).json()
+        assert cm["confirmed"] == [moved["id"]]
+    e.dispose()

@@ -7,7 +7,7 @@ import type { AllocationData, Candidate, PersonCardData, ResourceCardData } from
 import { Empty, Modal, ProtChip, QtyStepper, TypeChip } from '../../components/ui'
 import { Check, Icon, Truck, TriangleAlert, Zap } from '../../components/icons'
 
-type Cand = Candidate & { request: PersonCardData }
+type Cand = Candidate & { request_id: number; request: PersonCardData }
 interface Out { items: Cand[]; resource: ResourceCardData }
 
 /**
