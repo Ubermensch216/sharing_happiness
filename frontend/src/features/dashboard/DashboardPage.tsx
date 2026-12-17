@@ -61,12 +61,12 @@ export default function DashboardPage() {
         <ul className="space-y-1 text-sm">{d.briefing.lines.map((l, i) => <li key={i} className="flex gap-2"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'var(--sage)' }} />{l}</li>)}</ul>
       </section>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Stat icon={Inbox} tone={d.counts.open_requests > 0 ? 'warn' : undefined} label="미해결 요청" value={d.counts.open_requests} hint="등록/관리 > 미해결 요청 목록으로 이동"
-          onClick={() => ui.set({ page: 'registry', registryTab: 'requests', registryFilter: { status: 'open,matched' } })} />
-        <Stat icon={PackageCheck} label="재고 있는 자원" value={d.counts.resources_with_stock} hint="등록/관리 > 재고 있는 자원 목록으로 이동"
-          onClick={() => ui.set({ page: 'registry', registryTab: 'resources', registryFilter: { onlyFree: true } })} />
-        <Stat icon={Receipt} label="이번 달 확정" value={`${d.counts.confirmed_this_month}건`} sub={won(d.counts.amount_this_month)} hint="등록/관리 > 이번 달 확정 배부 내역으로 이동"
-          onClick={() => ui.set({ page: 'registry', registryTab: 'allocations', registryFilter: { month: d.month, status: 'confirmed,delivered' } })} />
+        <Stat icon={Inbox} tone={d.counts.open_requests > 0 ? 'warn' : undefined} label="미해결 요청" value={d.counts.open_requests} hint="지원 상담 > 요청 내역의 미해결 목록으로 이동"
+          onClick={() => ui.set({ page: 'intake', intakeTab: 'requests', registryFilter: { status: 'open,matched' } })} />
+        <Stat icon={PackageCheck} label="재고 있는 자원" value={d.counts.resources_with_stock} hint="자원 > 재고 있는 자원 목록으로 이동"
+          onClick={() => ui.set({ page: 'resources', registryFilter: { onlyFree: true } })} />
+        <Stat icon={Receipt} label="이번 달 확정" value={`${d.counts.confirmed_this_month}건`} sub={won(d.counts.amount_this_month)} hint="배부 현황 > 이번 달 확정 내역으로 이동"
+          onClick={() => ui.set({ page: 'allocations', registryFilter: { month: d.month, status: 'confirmed,delivered' } })} />
         <Stat icon={Bot} tone={d.counts.review > 0 ? 'warn' : undefined} label="AI 검토 대기" value={d.counts.review} hint="AI 검토함으로 이동"
           onClick={() => ui.set({ page: 'review' })} />
         <Stat icon={ThumbsUp} label="AI 제안 수락률" value={d.ai_acceptance?.acceptance_rate == null ? '-' : `${Math.round(d.ai_acceptance.acceptance_rate * 100)}%`}
@@ -104,7 +104,7 @@ export default function DashboardPage() {
             <table className="tbl"><thead><tr><th>유형</th><th className="!text-right">건수</th><th className="!text-right">금액</th></tr></thead>
               <tbody>{d.by_type.map(t => (
                 <tr key={t.type} className="cursor-pointer hover:bg-[var(--surface-2)]" title={`${t.name} 배부 내역 보기`}
-                  onClick={() => ui.set({ page: 'registry', registryTab: 'allocations', registryFilter: { month: d.month, type: t.type, status: 'confirmed,delivered' } })}>
+                  onClick={() => ui.set({ page: 'allocations', registryFilter: { month: d.month, type: t.type, status: 'confirmed,delivered' } })}>
                   <td><TypeIcon type={t.type} size={14} /> {t.name}</td><td className="text-right">{t.count}</td><td className="text-right">{won(t.amount)}</td>
                 </tr>
               ))}</tbody></table>
@@ -128,7 +128,7 @@ export default function DashboardPage() {
           <SectionTitle tag="h3" icon={CalendarClock} title="유통기한 임박·재고 부족 자원" className="mb-3" />
           {d.expired_count > 0 && (
             <p className="mb-2 text-sm font-semibold" style={{ color: 'var(--danger)' }}>
-              <button type="button" className="cursor-pointer underline" onClick={() => ui.set({ page: 'registry', registryTab: 'resources', registryFilter: { onlyFree: true } })}>
+              <button type="button" className="cursor-pointer underline" onClick={() => ui.set({ page: 'resources', registryFilter: { onlyFree: true } })}>
                 만료된 재고 자원 {d.expired_count}건
               </button>
             </p>
@@ -137,7 +137,7 @@ export default function DashboardPage() {
             {d.expiring.map(r => (
               <li key={`e${r.id}`}>
                 <button type="button" className="w-full cursor-pointer rounded-lg px-2 py-1 text-left transition-colors hover:bg-[var(--surface-2)]"
-                  onClick={() => ui.set({ page: 'registry', registryTab: 'resources', registryFilter: { q: resourceCode(r.id) } })}>
+                  onClick={() => ui.set({ page: 'resources', registryFilter: { q: resourceCode(r.id) } })}>
                   <span className="code-id mr-1.5">{resourceCode(r.id)}</span><TypeIcon type={r.type} size={14} /> {r.description} — <b>D-{r.expiry_days}</b> (남은 {r.qty_remaining})
                 </button>
               </li>
@@ -145,7 +145,7 @@ export default function DashboardPage() {
             {d.low_stock.map(r => (
               <li key={`l${r.id}`}>
                 <button type="button" className="w-full cursor-pointer rounded-lg px-2 py-1 text-left transition-colors hover:bg-[var(--surface-2)]"
-                  onClick={() => ui.set({ page: 'registry', registryTab: 'resources', registryFilter: { q: resourceCode(r.id) } })}>
+                  onClick={() => ui.set({ page: 'resources', registryFilter: { q: resourceCode(r.id) } })}>
                   <span className="code-id mr-1.5">{resourceCode(r.id)}</span><TypeIcon type={r.type} size={14} /> {r.description} — 재고 {r.qty_remaining}/{r.qty_total}
                 </button>
               </li>

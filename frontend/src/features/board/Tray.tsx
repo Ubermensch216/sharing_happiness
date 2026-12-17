@@ -93,7 +93,7 @@ export function Tray({ drafts, confirmed, accepted, canUndo, canRedo, lastLabel,
       <section className="card p-3">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-sm font-bold">{ui.month} 확정 <span className="chip">{confirmed.length}</span></h3>
-          <button className="text-xs underline" onClick={() => ui.set({ page: 'registry', registryTab: 'allocations' })}>전체 보기</button>
+          <button className="text-xs underline" onClick={() => ui.set({ page: 'allocations' })}>전체 보기</button>
         </div>
         <ul className="max-h-48 space-y-1 overflow-auto text-xs">
           {confirmed.slice(0, 12).map(a => (

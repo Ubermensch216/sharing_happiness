@@ -182,7 +182,7 @@ export function ResourceMatcher({
       ) : totalCount === 0 ? (
         <Empty>
           <p className="font-semibold">현재 배분 가능한 재고 자원이 없습니다.</p>
-          <p className="mt-1 text-xs">자원을 선택하지 않고 <b>[요청만 등록]</b>하거나, [등록/관리 → 자원]에서 보유 자원을 등록하세요.</p>
+          <p className="mt-1 text-xs">자원을 선택하지 않고 <b>[요청만 등록]</b>하거나, [자원] 메뉴에서 보유 자원을 등록하세요.</p>
         </Empty>
       ) : filtered.length === 0 ? (
         <Empty>

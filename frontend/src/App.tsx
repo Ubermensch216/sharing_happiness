@@ -7,23 +7,22 @@ import { Toasts } from './components/Toasts'
 import { logout } from './features/auth/AuthGate'
 import { CommandPalette } from './components/CommandPalette'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { Icon, Leaf, Search, Settings } from './components/icons'
+import { Icon, Bot, Leaf, Search, Settings } from './components/icons'
 import type { AiStatus, Board, Branding } from './types'
 
 const BoardPage = lazy(() => import('./features/board/BoardPage'))
-const IntakePage = lazy(() => import('./features/intake/IntakePage'))
+const IntakeSection = lazy(() => import('./features/intake/IntakeSection'))
 const RegistryPage = lazy(() => import('./features/registry/RegistryPage'))
+const ImportPage = lazy(() => import('./features/registry/ImportPage'))
 const ReviewPage = lazy(() => import('./features/review/ReviewPage'))
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'))
 
-// 주 메뉴(동일 폭 5칸). 설정은 우측 상단 아이콘 버튼으로 따로 둔다.
-const NAV: [Page, string][] = [
-  ['dashboard', '현황'],
-  ['intake', '지원 상담'],
-  ['board', '매칭 보드'],
-  ['registry', '등록/관리'],
-  ['review', 'AI 검토함'],
+// 주 메뉴: 보기 | 업무(접수 → 배정 → 전달) | 명부. AI 검토함과 설정은 우측 상단 버튼으로 따로 둔다.
+const NAV: [Page, string][][] = [
+  [['dashboard', '현황']],
+  [['intake', '지원 상담'], ['board', '매칭 보드'], ['allocations', '배부 현황']],
+  [['persons', '대상자'], ['resources', '자원']],
 ]
 
 /** 이번 달 매칭률 원형 그래프. 글자·트랙은 currentColor 를 따라 선택된(반전된) 메뉴 버튼 위에서도 보인다. */
@@ -66,6 +65,8 @@ export default function App() {
   }, [ui])
 
   const pct = board.data?.progress.percent ?? 0
+  const activeNav = ui.page === 'import' ? ui.importFrom : ui.page
+  const reviewCount = review.data?.count ?? 0
   const done = !!board.data && board.data.progress.open_requests === 0 && board.data.progress.confirmed > 0
   useEffect(() => {
     if (done && ui.celebrate && !sessionStorage.getItem(`party-${ui.month}`)) {
@@ -95,24 +96,34 @@ export default function App() {
               title={`${aiPill} — 모든 추론은 이 PC의 Ollama에서만 수행됩니다`}>AI</span>
           </div>
           <nav className="main-nav" aria-label="주 메뉴">
-            {NAV.map(([k, l]) => {
-              const active = ui.page === k
-              return (
-                <button key={k} aria-current={active ? 'page' : undefined} onClick={() => ui.set({ page: k })} className="btn btn-sm"
-                  style={active ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}>
-                  {l}
-                  {k === 'dashboard' && <Ring percent={pct} onDark={active} />}
-                  {k === 'review' && !!review.data?.count && <span className="chip ml-1" style={{ background: 'var(--accent)', color: 'var(--accent-fg)', borderColor: 'transparent' }}>{review.data.count}</span>}
-                </button>
-              )
-            })}
+            {NAV.map((group, i) => (
+              <div key={i} className="nav-group">
+                {group.map(([k, l]) => {
+                  const active = activeNav === k
+                  return (
+                    <button key={k} aria-current={active ? 'page' : undefined} className="btn btn-sm"
+                      onClick={() => ui.set(k === 'intake' ? { page: k, intakeTab: 'new', registryFilter: null } : { page: k, registryFilter: null })}
+                      style={active ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}>
+                      {l}
+                      {k === 'dashboard' && <Ring percent={pct} onDark={active} />}
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
           </nav>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <input type="month" className="month-picker" aria-label="배분 월 선택" title="클릭해서 다른 달을 선택" value={ui.month}
               onClick={e => { try { e.currentTarget.showPicker?.() } catch { /* 사용자 동작이 아니면 무시 */ } }}
               onChange={e => e.target.value && ui.set({ month: e.target.value })} />
             <button className="btn btn-sm" onClick={() => ui.set({ paletteOpen: true })} aria-label="명령창 열기 (Ctrl+K)"><Icon as={Search} size={16} /><span className="hidden sm:inline">무엇을 도와드릴까요?</span> <kbd className="chip">Ctrl+K</kbd></button>
             <button className="btn btn-sm" onClick={() => logout()} title="로그아웃하고 로그인 화면으로 돌아갑니다">잠그기</button>
+            <button className="btn btn-sm" title="AI 검토함" aria-label={reviewCount ? `AI 검토함, 검토할 항목 ${reviewCount}건` : 'AI 검토함'}
+              aria-current={ui.page === 'review' ? 'page' : undefined} onClick={() => ui.set({ page: 'review' })}
+              style={ui.page === 'review' ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}>
+              <Icon as={Bot} size={18} /><span className="hidden sm:inline">AI 검토</span>
+              {reviewCount > 0 && <span className="chip" style={{ background: 'var(--accent)', color: 'var(--accent-fg)', borderColor: 'transparent' }}>{reviewCount}</span>}
+            </button>
             <button className="btn btn-sm !w-9 !p-0" aria-label="설정" title="설정" aria-current={ui.page === 'settings' ? 'page' : undefined} onClick={() => ui.set({ page: 'settings' })}
               style={ui.page === 'settings' ? { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' } : undefined}><Icon as={Settings} size={18} /></button>
           </div>
@@ -126,9 +137,10 @@ export default function App() {
               <div className="grid gap-3 md:grid-cols-3">{[0, 1, 2].map(i => <div key={i} className="skeleton h-40" />)}</div>
             </div>
           }>
-            {ui.page === 'intake' && <IntakePage />}
+            {ui.page === 'intake' && <IntakeSection />}
             {ui.page === 'board' && <BoardPage />}
-            {ui.page === 'registry' && <RegistryPage />}
+            {(ui.page === 'allocations' || ui.page === 'persons' || ui.page === 'resources') && <RegistryPage key={ui.page} kind={ui.page} />}
+            {ui.page === 'import' && <ImportPage />}
             {ui.page === 'review' && <ReviewPage />}
             {ui.page === 'dashboard' && <DashboardPage />}
             {ui.page === 'settings' && <SettingsPage />}

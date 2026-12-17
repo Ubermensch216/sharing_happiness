@@ -52,7 +52,7 @@ export function CommandPalette() {
         case 'find_people':
           ui.set({ page: 'board', filterText: a.args.query }); break
         case 'find_resources':
-          ui.set({ page: 'registry', registryTab: 'resources' }); ui.toast('info', `자원 검색: ${a.args.query}`); break
+          ui.set({ page: 'resources' }); ui.toast('info', `자원 검색: ${a.args.query}`); break
       }
       setApplied(p => [...p, i])
     } catch (e: any) { ui.toast('error', e.message) }

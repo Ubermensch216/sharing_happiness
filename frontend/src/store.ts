@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import type { TypeCode } from './types'
 
 type Theme = 'light' | 'dark'
-export type Page = 'dashboard' | 'intake' | 'board' | 'review' | 'registry' | 'settings'
-export type RegistryTab = 'persons' | 'requests' | 'resources' | 'allocations' | 'import'
+export type Page = 'dashboard' | 'intake' | 'board' | 'allocations' | 'persons' | 'resources' | 'import' | 'review' | 'settings'
+export type IntakeTab = 'new' | 'requests'
 export interface RegistryFilter { q?: string; status?: string; month?: string; type?: TypeCode | ''; onlyFree?: boolean }
 export interface IntakePersonSeed { id: number; name: string; gender?: string; district: string; protection_class: string; birth_date?: string | null; phone?: string; household_note?: string }
 export interface Toast { id: number; kind: 'info' | 'ok' | 'error'; text: string }
@@ -13,7 +13,8 @@ const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.st
 
 interface UiState {
   page: Page
-  registryTab: RegistryTab     // '등록/관리' 화면의 현재 탭 (다른 화면에서 바로 이동할 수 있게 전역 상태로 둔다)
+  intakeTab: IntakeTab         // '지원 상담' 화면의 현재 탭 (다른 화면에서 요청 내역으로 바로 이동할 수 있게 전역 상태로 둔다)
+  importFrom: Page             // 엑셀 가져오기를 연 화면 (돌아갈 곳이자 주 메뉴에서 활성으로 표시할 항목)
   registryFilter: RegistryFilter | null
   intakePerson: IntakePersonSeed | null  // '지원 상담' 메인 화면으로 이동 시 미리 선택할 대상자
   month: string
@@ -32,6 +33,7 @@ interface UiState {
   toasts: Toast[]
   paletteOpen: boolean
   set: (p: Partial<UiState>) => void
+  openImport: () => void
   toast: (kind: Toast['kind'], text: string) => void
   dismissToast: (id: number) => void
   accept: (ids: number[]) => void
@@ -43,7 +45,8 @@ const thisMonth = () => new Date().toISOString().slice(0, 7)
 
 export const useUi = create<UiState>((set, get) => ({
   page: 'board',
-  registryTab: 'requests',
+  intakeTab: 'new',
+  importFrom: 'persons',
   registryFilter: null,
   intakePerson: null,
   month: thisMonth(),
@@ -64,6 +67,7 @@ export const useUi = create<UiState>((set, get) => ({
     if ('fontScale' in p) write('fontScale', s.fontScale)
     if ('celebrate' in p) write('celebrate', s.celebrate)
   },
+  openImport: () => set(s => ({ page: 'import', importFrom: s.page === 'import' ? s.importFrom : s.page, registryFilter: null })),
   toast: (kind, text) => {
     const id = toastId++
     set(s => ({ toasts: [...s.toasts.slice(-3), { id, kind, text }] }))

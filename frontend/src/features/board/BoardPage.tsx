@@ -316,7 +316,7 @@ export default function BoardPage() {
           </div>
           {foc && <p className="rounded-lg p-2 text-xs" style={{ background: 'var(--sage-soft)' }}><Icon as={User} size={13} /> <b>{foc.name}</b>에게 맞는 순서로 정렬됨 <button className="underline" onClick={() => ui.set({ focusRequest: null })}>해제</button></p>}
           <div className="flex gap-3 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible" role="list">
-            {resources.length === 0 && <Empty>배분할 자원이 없습니다.<br />[등록/관리]에서 자원을 추가하세요.</Empty>}
+            {resources.length === 0 && <Empty>배분할 자원이 없습니다.<br />[자원] 메뉴에서 자원을 추가하세요.</Empty>}
             {resources.map(r => (
               <div key={r.id} role="listitem" className="min-w-64 lg:min-w-0">
                 <DeckCard r={r} selected={ui.selectedResource === r.id} score={candByResource.get(r.id)}
@@ -332,8 +332,8 @@ export default function BoardPage() {
             sub={requests.length !== board.requests.length ? `(표시 ${requests.length})` : draftsByReq.size > 0 ? `(배정 ${draftsByReq.size})` : undefined} />
           <div className="min-w-0">
             <BoardFilters laneCount={laneCount} selectedResource={sel} />
-            {noData ? <Empty>데이터가 없습니다. <button className="underline font-bold" onClick={() => ui.set({ page: 'registry', registryTab: 'import' })}>등록/관리 → 엑셀 가져오기</button>로 시작하세요.</Empty>
-              : board.requests.length === 0 && board.progress.confirmed > 0 ? <Empty><Icon as={PartyPopper} size={30} style={{ color: 'var(--sage)' }} /><span className="mt-2 text-lg font-bold">{board.month} 열린 요청을 모두 처리했습니다</span><br />확정 {board.progress.confirmed}건 · <button className="underline" onClick={() => ui.set({ page: 'registry', registryTab: 'allocations' })}>배부 명단 출력하기</button></Empty>
+            {noData ? <Empty>데이터가 없습니다. <button className="underline font-bold" onClick={ui.openImport}>엑셀 가져오기</button>로 시작하세요.</Empty>
+              : board.requests.length === 0 && board.progress.confirmed > 0 ? <Empty><Icon as={PartyPopper} size={30} style={{ color: 'var(--sage)' }} /><span className="mt-2 text-lg font-bold">{board.month} 열린 요청을 모두 처리했습니다</span><br />확정 {board.progress.confirmed}건 · <button className="underline" onClick={() => ui.set({ page: 'allocations' })}>배부 명단 출력하기</button></Empty>
               : requests.length === 0 ? <Empty>조건에 맞는 사람이 없습니다.</Empty>
               : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {requests.map(p => (
