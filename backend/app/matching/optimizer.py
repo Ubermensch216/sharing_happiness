@@ -138,7 +138,7 @@ def _min_cost_max_flow(n: int, src: int, sink: int, adj: list[list[list[int]]]) 
             v = u
 
 
-def solve_flow(ctx: MatchContext, pairs: list[Pair]) -> list[Pair]:
+def _solve_flow_once(ctx: MatchContext, pairs: list[Pair]) -> list[Pair]:
     if not pairs:
         return []
     cap = int(ctx.settings["max_monthly_allocations"])
@@ -196,6 +196,30 @@ def solve_flow(ctx: MatchContext, pairs: list[Pair]) -> list[Pair]:
 
     _min_cost_max_flow(len(adj), src, sink, adj)
     return [p for edge, p in pair_edges if edge[1] == 0]
+
+
+def solve_flow(ctx: MatchContext, pairs: list[Pair]) -> list[Pair]:
+    """복합 욕구 요청(request_id 1건이 여러 유형에 매칭)이 한 배치에 2회 이상 배정되면
+    가장 높은 점수의 유형만 유지하고 나머지 (request_id, type) 을 제외해 재최적화한다(재고 유실 방지)."""
+    cur = list(pairs)
+    for _ in range(16):
+        chosen = _solve_flow_once(ctx, cur)
+        by_req: dict[int, list[Pair]] = {}
+        for p in chosen:
+            by_req.setdefault(p.request_id, []).append(p)
+        dups = {rq: ps for rq, ps in by_req.items() if len(ps) > 1}
+        if not dups:
+            return chosen
+        drop: set[tuple[int, str]] = set()
+        for rq, ps in dups.items():
+            ps.sort(key=lambda x: (-x.score, x.resource_id))
+            for loser in ps[1:]:
+                drop.add((rq, loser.type))
+        next_cur = [p for p in cur if (p.request_id, p.type) not in drop]
+        if len(next_cur) == len(cur):
+            return chosen
+        cur = next_cur
+    return _solve_flow_once(ctx, cur)
 
 
 def solve(ctx: MatchContext, pairs: list[Pair], strategy: float, solver: str = "flow") -> tuple[list[Pair], str]:

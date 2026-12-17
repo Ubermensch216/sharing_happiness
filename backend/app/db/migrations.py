@@ -111,6 +111,75 @@ def _household_head_only(s: Session) -> None:
     rehome_member_records(s)
 
 
+def _security_and_indexes(s: Session) -> None:
+    """v9: 주민번호 암호화 + 해시 색인, RBAC 사용자/세션 컬럼, 누락 성능 인덱스 보강."""
+    from .crypto import encrypt_rrn, is_encrypted, rrn_hash
+
+    p_cols = {row[1] for row in s.execute(text("PRAGMA table_info(person)"))}
+    if "rrn_hash" not in p_cols:
+        s.execute(text("ALTER TABLE person ADD COLUMN rrn_hash VARCHAR(64) NOT NULL DEFAULT ''"))
+    if "head_rrn_hash" not in p_cols:
+        s.execute(text("ALTER TABLE person ADD COLUMN head_rrn_hash VARCHAR(64) NOT NULL DEFAULT ''"))
+    s.execute(text("CREATE INDEX IF NOT EXISTS ix_person_rrn_hash ON person (rrn_hash)"))
+    s.execute(text("CREATE INDEX IF NOT EXISTS ix_person_head_rrn_hash ON person (head_rrn_hash)"))
+
+    # 기존 평문 주민번호를 AES-256-GCM 으로 암호화하고 HMAC 검색 해시를 채운다(재실행 안전)
+    rows = s.execute(text(
+        "SELECT id, rrn, head_rrn, rrn_hash, head_rrn_hash FROM person "
+        "WHERE rrn != '' OR head_rrn != ''")).all()
+    for pid, raw_rrn, raw_head, cur_rh, cur_hh in rows:
+        new_rrn = encrypt_rrn(raw_rrn) if raw_rrn and not is_encrypted(raw_rrn) else (raw_rrn or "")
+        new_head = encrypt_rrn(raw_head) if raw_head and not is_encrypted(raw_head) else (raw_head or "")
+        new_rh = rrn_hash(new_rrn) if new_rrn else ""
+        new_hh = rrn_hash(new_head) if new_head else ""
+        if (new_rrn, new_head, new_rh, new_hh) != (raw_rrn or "", raw_head or "", cur_rh or "", cur_hh or ""):
+            s.execute(text(
+                "UPDATE person SET rrn=:r, head_rrn=:h, rrn_hash=:rh, head_rrn_hash=:hh WHERE id=:id"),
+                {"r": new_rrn, "h": new_head, "rh": new_rh, "hh": new_hh, "id": pid})
+
+    # RBAC: auth_session.user_id 컬럼 + 기존 auth_credential → 기본 admin 계정 이관
+    s_cols = {row[1] for row in s.execute(text("PRAGMA table_info(auth_session)"))}
+    if "user_id" not in s_cols:
+        s.execute(text("ALTER TABLE auth_session ADD COLUMN user_id INTEGER"))
+    s.execute(text("CREATE INDEX IF NOT EXISTS ix_auth_session_user_id ON auth_session (user_id)"))
+
+    has_users = s.execute(text("SELECT COUNT(*) FROM auth_user")).scalar() or 0
+    if not has_users:
+        cred = s.execute(text("SELECT password_hash FROM auth_credential WHERE id=1")).first()
+        if cred and cred[0]:
+            s.execute(text(
+                "INSERT INTO auth_user (username, display_name, role, password_hash, active) "
+                "VALUES ('admin', '관리자', 'admin', :ph, 1)"), {"ph": cred[0]})
+            admin_id = s.execute(text("SELECT id FROM auth_user WHERE username='admin'")).scalar()
+            if admin_id:
+                s.execute(text("UPDATE auth_session SET user_id=:uid WHERE user_id IS NULL"), {"uid": admin_id})
+
+    # 누락 성능 인덱스 보강 및 설명 캐시 무효화 지문 컬럼
+    ec_cols = {row[1] for row in s.execute(text("PRAGMA table_info(explanation_cache)"))}
+    if "facts_hash" not in ec_cols:
+        s.execute(text("ALTER TABLE explanation_cache ADD COLUMN facts_hash VARCHAR(16) NOT NULL DEFAULT ''"))
+    for ddl in (
+        "CREATE INDEX IF NOT EXISTS ix_request_ai_status ON request (ai_status)",
+        "CREATE INDEX IF NOT EXISTS ix_request_reviewed ON request (reviewed)",
+        "CREATE INDEX IF NOT EXISTS ix_resource_ai_status ON resource (ai_status)",
+        "CREATE INDEX IF NOT EXISTS ix_resource_reviewed ON resource (reviewed)",
+        "CREATE INDEX IF NOT EXISTS ix_allocation_batch_id ON allocation (batch_id)",
+        "CREATE INDEX IF NOT EXISTS ix_audit_log_entity ON audit_log (entity, entity_id)",
+    ):
+        s.execute(text(ddl))
+
+
+def _normalize_medical_aid(s: Session) -> None:
+    """v10: '의료급여1종'/'의료급여2종' 등을 표준 '1종'/'2종'으로 정규화한다."""
+    from ..codes import normalize_medical_aid
+
+    rows = s.execute(text("SELECT id, medical_aid FROM person WHERE medical_aid != ''")).all()
+    for pid, raw in rows:
+        norm = normalize_medical_aid(raw)
+        if norm != raw:
+            s.execute(text("UPDATE person SET medical_aid=:m WHERE id=:id"), {"m": norm, "id": pid})
+
+
 MIGRATIONS: list[tuple[int, Callable[[Session], None]]] = [
     (2, _add_resource_color),
     (3, _add_person_birth_date),
@@ -119,6 +188,8 @@ MIGRATIONS: list[tuple[int, Callable[[Session], None]]] = [
     (6, _add_person_roster_status),
     (7, _add_person_qualification_list),
     (8, _household_head_only),
+    (9, _security_and_indexes),
+    (10, _normalize_medical_aid),
 ]
 
 

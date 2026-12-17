@@ -15,6 +15,7 @@ export {
   Columns3, CalendarClock, Minus, Plus, Download, Printer, Circle, CircleDashed, CircleDot, Clock,
   Pencil, SlidersHorizontal, Database, Server, ChevronUp, ChevronDown, ArrowUpDown,
   ChevronRight, Inbox, Receipt, ChartColumn, ThumbsUp, PackageCheck,
+  ShieldCheck, MapPin, HeartHandshake, House,
 } from 'lucide-react'
 export type { LucideIcon }
 

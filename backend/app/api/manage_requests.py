@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..db.models import Allocation, Person, Request
 from ..services import audit, catalog
 from ..services.roster import household_head
@@ -62,7 +63,8 @@ def requests_list(status: str = "", type: str = "", q: str = "", month: str = ""
         "ai": Request.ai_urgency,
     }, Request.id.desc())
     rows = db.execute(stmt.offset((page - 1) * size).limit(size)).all()
-    return page_out(total, [ser.request_out(r, p) for r, p in rows], page, size)
+    cat_labels, type_icons = catalog.category_labels(db), catalog.type_icons(db)
+    return page_out(total, [ser.request_out(r, p, cat_labels=cat_labels, type_icons=type_icons) for r, p in rows], page, size)
 
 
 @router.post("/requests", status_code=201)
@@ -79,7 +81,7 @@ def request_create(body: RequestIn, request: HttpRequest, db: Session = Depends(
     head = household_head(db, person)          # 가구원 앞으로 들어온 요청은 가구주 앞으로 귀속
     member_id = person.id if head.id != person.id else None
     person = head
-    rd = body.requested_at or date.today()
+    rd = body.requested_at or config.today()
     r = Request(person_id=person.id, member_id=member_id, type=t, category=body.category, detail=body.detail, requested_at=rd,
                 month=rd.strftime("%Y-%m"), status="open")
     if body.ai_preview is not None:

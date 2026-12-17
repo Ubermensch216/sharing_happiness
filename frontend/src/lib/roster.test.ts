@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { protectionForQualification, qualificationClass, rosterBody, rosterFormFrom, withCurrent } from './roster'
+import { normalizeMedicalAid, parseRrn, protectionForQualification, qualificationClass, rosterBody, rosterFormFrom, withCurrent } from './roster'
 
 describe('대상자 명부 헬퍼', () => {
   it('자격명 목록으로 자격분류와 보호구분을 정한다(수급자 우선)', () => {
@@ -27,5 +27,25 @@ describe('대상자 명부 헬퍼', () => {
     expect(withCurrent(['a', 'b'], 'x')).toEqual(['a', 'b', 'x'])
     expect(withCurrent(['a', 'b'], 'a')).toEqual(['a', 'b'])
     expect(withCurrent(['a'], '')).toEqual(['a'])
+  })
+
+  it('의료급여 문자열을 표준 1종·2종으로 정규화한다', () => {
+    expect(normalizeMedicalAid('의료급여1종')).toBe('1종')
+    expect(normalizeMedicalAid('의료급여 2종')).toBe('2종')
+    expect(normalizeMedicalAid('1')).toBe('1종')
+    expect(normalizeMedicalAid('해당없음')).toBe('')
+    expect(normalizeMedicalAid('특례')).toBe('특례')
+    expect(rosterFormFrom({ medical_aid: '의료급여1종' }).medical_aid).toBe('1종')
+  })
+
+  it('주민등록번호에서 생년월일과 성별을 정확히 추출한다', () => {
+    expect(parseRrn('900101-1234567')).toEqual({ birthDate: '1990-01-01', gender: '남' })
+    expect(parseRrn('5403152042817')).toEqual({ birthDate: '1954-03-15', gender: '여' })
+    expect(parseRrn('030821-4******')).toEqual({ birthDate: '2003-08-21', gender: '여' })
+    expect(parseRrn('120229-3')).toEqual({ birthDate: '2012-02-29', gender: '남' })
+    expect(parseRrn('900230-1234567')).toBeNull()
+    expect(parseRrn('990101-3234567')).toBeNull()
+    expect(parseRrn('900101-*******')).toBeNull()
+    expect(parseRrn('')).toBeNull()
   })
 })

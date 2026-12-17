@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .. import config
@@ -179,10 +179,19 @@ def _validate_commit_draft(ctx: MatchContext, d: Allocation, req: Request | None
     return problems
 
 
+def _acquire_write_lock(s: Session) -> None:
+    """SQLite 동시 커밋 시 읽기 스냅샷 경합(초과 배정)을 막기 위해 쓰기 락(RESERVED)을 먼저 확보한다."""
+    bind = s.get_bind()
+    if bind is None or bind.dialect.name != "sqlite":
+        return
+    s.execute(text("UPDATE setting SET value = value WHERE key = 'schema_version'"))
+
+
 def commit(s: Session, draft_ids: list[int] | None = None, month: str | None = None,
            expected_versions: dict[int, int] | None = None, actor: str = "local",
            all_or_nothing: bool = False) -> dict[str, Any]:
-    """초안을 확정. 확정 시점에 재고·규칙을 다시 검증하고, 실패 건은 conflicts 로 돌려준다."""
+    """초안을 확정. 확정 시점에 쓰기 락을 먼저 잡고 재고·규칙을 다시 검증한다."""
+    _acquire_write_lock(s)
     q = select(Allocation).where(Allocation.status == "draft").order_by(Allocation.id)
     if draft_ids is not None:
         q = q.where(Allocation.id.in_(draft_ids))
@@ -224,6 +233,67 @@ def commit(s: Session, draft_ids: list[int] | None = None, month: str | None = N
         audit.log(s, "allocation.commit", "allocation", None, after={"ids": confirmed, "conflicts": len(conflicts)}, actor=actor)
     s.flush()
     return {"confirmed": confirmed, "conflicts": conflicts}
+
+
+def batch_confirm(s: Session, request_id: int, items: list[dict[str, Any]], rule_override_note: str = "",
+                  month: str | None = None, actor: str = "local") -> list[Allocation]:
+    """요청 1건에 여러 자원을 단일 트랜잭션으로 원자적 일괄 확정(하나라도 실패하면 전체 롤백)."""
+    if not items:
+        raise AllocationError("배정할 자원을 하나 이상 선택하세요")
+    _acquire_write_lock(s)
+    month = config.default_month(month)
+    ctx = MatchContext.build(s, month=month)
+    if request_id not in ctx.requests:
+        raise AllocationError("열린 요청이 아닙니다", [{"code": "REQUEST_CLOSED", "message": "처리되었거나 없는 요청", "overridable": False}])
+    req = ctx.requests[request_id]
+    today = config.today()
+    note = rule_override_note.strip()
+    created: list[Allocation] = []
+    touched_resources: set[int] = set()
+    try:
+        for item in items:
+            rid = int(item["resource_id"])
+            qty = int(item.get("qty", 1))
+            exp_ver = item.get("expected_version")
+            if qty < 1:
+                raise AllocationError("수량은 1 이상이어야 합니다")
+            if rid not in ctx.resources:
+                raise AllocationError("존재하지 않는 자원입니다")
+            res = ctx.resources[rid]
+            if exp_ver is not None and int(exp_ver) != res.version and rid not in touched_resources:
+                raise AllocationError("다른 사용자가 이 자원을 변경했습니다. 카드를 다시 계산하세요",
+                                      [{"code": "VERSION_CONFLICT", "message": "다른 사용자가 이 자원을 변경했습니다", "overridable": False}])
+            ev = evaluate_pair(ctx, request_id, rid)
+            violations = [v for v in ev["violations"] if v["code"] != "REQUEST_DRAFTED"]
+            if qty > ctx.stock_left(rid) and not any(v["code"] == "NO_STOCK" for v in violations):
+                violations.append({"code": "NO_STOCK", "message": f"남은 재고({ctx.stock_left(rid)})보다 많습니다", "overridable": False})
+            hard = [v for v in violations if not v["overridable"]]
+            if hard:
+                raise AllocationError(hard[0]["message"], violations)
+            if violations and not note:
+                raise OverrideRequired("규칙 예외 사유가 필요합니다", violations)
+            a = Allocation(
+                resource_id=res.id, request_id=req.id, person_id=req.person_id, member_id=req.member_id, qty=qty,
+                amount=qty * res.unit_price, status="confirmed", source="manual", score=ev["score"],
+                score_breakdown={"factors": ev["factors"], "contrib": ev["contrib"], "chips": ev["chips"],
+                                 "category_match": ev["category_match"], "cosine": ev["cosine"], "version": config.SCORE_VERSION},
+                rule_override_note=note, violations=[v["code"] for v in violations],
+                month=month, allocate_date=today, confirmed_at=datetime.now(), created_by=actor, **_snapshot(res),
+            )
+            s.add(a)
+            s.flush()
+            res.version += 1
+            touched_resources.add(res.id)
+            ctx.add_done(req.person_id, res.type, today, a.amount, res.id, qty, month)
+            created.append(a)
+        recompute_resource_allocated(s, touched_resources)
+        sync_request_status(s, req)
+        audit.log(s, "allocation.commit", "allocation", None, after={"ids": [a.id for a in created], "conflicts": 0}, actor=actor)
+        s.flush()
+    except Exception:
+        s.rollback()
+        raise
+    return created
 
 
 def cancel_confirmed(s: Session, allocation_id: int, reason: str = "", actor: str = "local") -> Allocation:

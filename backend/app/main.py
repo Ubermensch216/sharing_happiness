@@ -70,9 +70,10 @@ def create_app(session_factory: sessionmaker | None = None, start_ai: bool | Non
     app.state.require_auth = require_auth
     app.state.updater = Updater()    # 켜질 때의 커밋을 기억해 '재실행 필요'를 판단한다
     app.middleware("http")(auth.guard)
-    # 개발 서버(Vite) 전용. 운영은 같은 오리진에서 서빙하므로 CORS 불필요.
-    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-                       allow_methods=["*"], allow_headers=["*"])
+    # 개발 서버(Vite, HAPPY_DEV=1) 전용. 운영은 같은 오리진에서 서빙하므로 CORS 를 열지 않는다.
+    if config.DEV_MODE:
+        app.add_middleware(CORSMiddleware, allow_origins=sorted(auth.DEV_ORIGINS),
+                           allow_methods=["*"], allow_headers=["*"])
     for r in (auth.router, system.router, branding.router, catalog.router, board.router, manage.router, data_io.router, ai_routes.router, update.router):
         app.include_router(r)
 

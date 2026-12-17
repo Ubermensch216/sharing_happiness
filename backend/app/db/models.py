@@ -4,8 +4,10 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, event, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
+
+from .crypto import EncryptedRRN, rrn_hash
 
 
 class Base(DeclarativeBase):
@@ -27,7 +29,8 @@ class Person(Base):
     history_only: Mapped[bool] = mapped_column(default=False)  # 배부 이력에서만 발견되어 생성된 사람
     # --- 대상자 명부(가구원 단위). 사람 1명 = 가구원 1명이며, 가구는 가구주주민번호로 묶는다. ---
     # name = 가구원성명, district = 관리행정동, phone = 전화번호
-    rrn: Mapped[str] = mapped_column(String(14), default="", server_default="", index=True)       # 가구원주민등록번호(명부 키)
+    rrn: Mapped[str] = mapped_column(EncryptedRRN, default="", server_default="", index=True)       # 가구원주민등록번호(AES-256-GCM 암호화 저장)
+    rrn_hash: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)  # 정확 일치·중복 검사 HMAC 해시
     # 자격명은 여러 개일 수 있다: qualifications(목록)가 원본, qualification 은 정렬·검색용 ', ' 연결 문자열,
     # qualification_class 는 목록에서 자동으로 정한 자격분류(수급자 > 차상위, 없으면 '')
     qualification: Mapped[str] = mapped_column(String(200), default="", server_default="")
@@ -35,7 +38,8 @@ class Person(Base):
     qualification_class: Mapped[str] = mapped_column(String(10), default="", server_default="", index=True)
     household_size: Mapped[int | None] = mapped_column(Integer, nullable=True)                     # 가구원수
     head_name: Mapped[str] = mapped_column(String(60), default="", server_default="")             # 가구주성명
-    head_rrn: Mapped[str] = mapped_column(String(14), default="", server_default="", index=True)  # 가구주주민번호
+    head_rrn: Mapped[str] = mapped_column(EncryptedRRN, default="", server_default="", index=True)  # 가구주주민번호(AES-256-GCM 암호화 저장)
+    head_rrn_hash: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)  # 가구 묶음 조회 HMAC 해시
     relation_to_head: Mapped[str] = mapped_column(String(20), default="", server_default="")      # 가구주와의관계
     address: Mapped[str] = mapped_column(String(200), default="", server_default="")              # 주소
     medical_aid: Mapped[str] = mapped_column(String(20), default="", server_default="")           # 의료급여
@@ -52,6 +56,18 @@ class Person(Base):
 
     requests: Mapped[list[Request]] = relationship(back_populates="person", cascade="all, delete-orphan")
 
+    @validates("rrn")
+    def _validate_rrn_hash(self, _key: str, value: str | None) -> str:
+        clean = value or ""
+        self.rrn_hash = rrn_hash(clean)
+        return clean
+
+    @validates("head_rrn")
+    def _validate_head_rrn_hash(self, _key: str, value: str | None) -> str:
+        clean = value or ""
+        self.head_rrn_hash = rrn_hash(clean)
+        return clean
+
 
 class Request(Base):
     __tablename__ = "request"
@@ -60,14 +76,14 @@ class Request(Base):
     person_id: Mapped[int] = mapped_column(ForeignKey("person.id"), index=True)
     # 가구원 앞으로 들어와 가구주(person_id)에게 귀속된 요청이면 원래 가구원의 person.id
     member_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    type: Mapped[str] = mapped_column(String(2), index=True)
+    type: Mapped[str] = mapped_column(String(8), index=True)
     category: Mapped[str | None] = mapped_column(String(20), nullable=True)
     detail: Mapped[str] = mapped_column(Text, default="")
     requested_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     month: Mapped[str] = mapped_column(String(7), default="", index=True)
     status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open|matched|fulfilled|closed
     # --- AI 분석 결과 (원본 필드는 덮어쓰지 않음) ---
-    ai_status: Mapped[str] = mapped_column(String(12), default="none")  # none|pending|done|fallback|failed
+    ai_status: Mapped[str] = mapped_column(String(12), default="none", index=True)  # none|pending|done|fallback|failed
     ai_needs: Mapped[Any] = mapped_column(JSON, default=list)           # [{type,category,item}]
     ai_urgency: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1~5
     ai_tags: Mapped[Any] = mapped_column(JSON, default=list)
@@ -77,7 +93,7 @@ class Request(Base):
     ai_version: Mapped[str] = mapped_column(String(10), default="")
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     review_reason: Mapped[str] = mapped_column(Text, default="")        # 비어 있지 않으면 AI 검토함 대상
-    reviewed: Mapped[bool] = mapped_column(default=False)
+    reviewed: Mapped[bool] = mapped_column(default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     person: Mapped[Person] = relationship(back_populates="requests")
@@ -98,7 +114,7 @@ class Resource(Base):
     __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
     id: Mapped[int] = mapped_column(primary_key=True)
     donor_id: Mapped[int | None] = mapped_column(ForeignKey("donor.id"), nullable=True, index=True)
-    type: Mapped[str] = mapped_column(String(2), index=True)
+    type: Mapped[str] = mapped_column(String(8), index=True)
     category: Mapped[str] = mapped_column(String(20), default="")
     description: Mapped[str] = mapped_column(String(200), default="")
     color: Mapped[str] = mapped_column(String(12), default="", server_default="")  # 사용자가 고른 표시 색(codes.RESOURCE_COLORS 의 키, 빈 값=기본)
@@ -108,7 +124,7 @@ class Resource(Base):
     expires_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     donated_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     month: Mapped[str] = mapped_column(String(7), default="", index=True)
-    ai_status: Mapped[str] = mapped_column(String(12), default="none")
+    ai_status: Mapped[str] = mapped_column(String(12), default="none", index=True)
     ai_category: Mapped[str] = mapped_column(String(20), default="")   # AI/규칙이 제안한 분류(원본 category 불변)
     ai_tags: Mapped[Any] = mapped_column(JSON, default=list)
     ai_splittable: Mapped[bool] = mapped_column(default=True)
@@ -117,7 +133,7 @@ class Resource(Base):
     ai_version: Mapped[str] = mapped_column(String(10), default="")
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     review_reason: Mapped[str] = mapped_column(Text, default="")
-    reviewed: Mapped[bool] = mapped_column(default=False)
+    reviewed: Mapped[bool] = mapped_column(default=False, index=True)
     version: Mapped[int] = mapped_column(Integer, default=1)           # 낙관적 잠금
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -149,7 +165,7 @@ class Allocation(Base):
     # 가구원 앞으로 이뤄져 가구주(person_id)에게 귀속된 배부면 원래 가구원의 person.id
     member_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # 이관·삭제에 대비한 스냅샷
-    type: Mapped[str] = mapped_column(String(2), index=True)
+    type: Mapped[str] = mapped_column(String(8), index=True)
     category: Mapped[str] = mapped_column(String(20), default="")
     description: Mapped[str] = mapped_column(String(200), default="")
     donor_name: Mapped[str] = mapped_column(String(60), default="")
@@ -163,7 +179,7 @@ class Allocation(Base):
     reason_text: Mapped[str] = mapped_column(Text, default="")
     rule_override_note: Mapped[str] = mapped_column(Text, default="")
     violations: Mapped[Any] = mapped_column(JSON, default=list)   # 드롭 시점의 규칙 위반 코드 목록
-    batch_id: Mapped[int | None] = mapped_column(ForeignKey("proposal_batch.id"), nullable=True)
+    batch_id: Mapped[int | None] = mapped_column(ForeignKey("proposal_batch.id"), nullable=True, index=True)
     month: Mapped[str] = mapped_column(String(7), default="", index=True)
     allocate_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_by: Mapped[str] = mapped_column(String(40), default="local")
@@ -185,10 +201,24 @@ class Setting(Base):
 
 
 class AuthCredential(Base):
-    """로그인 암호(한 행). 원문이 아니라 scrypt 해시만 저장한다."""
+    """레거시 공용 암호(호환용). RBAC 도입 후 기본 관리자 암호 해시와 동기화된다."""
     __tablename__ = "auth_credential"
     id: Mapped[int] = mapped_column(primary_key=True)
     password_hash: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AuthUser(Base):
+    """경량 RBAC 사용자 계정(admin|staff|viewer). 암호는 scrypt 해시만 저장."""
+    __tablename__ = "auth_user"
+    __table_args__ = {"sqlite_autoincrement": True}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(60), default="")
+    role: Mapped[str] = mapped_column(String(16), default="staff")        # admin|staff|viewer
+    password_hash: Mapped[str] = mapped_column(String(200))
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
@@ -196,6 +226,7 @@ class AuthSession(Base):
     """로그인 세션. 쿠키 토큰의 SHA-256 만 저장한다."""
     __tablename__ = "auth_session"
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_seen: Mapped[datetime] = mapped_column(DateTime)
 
@@ -221,6 +252,16 @@ class AuditLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
 
 
+Index("ix_audit_log_entity", AuditLog.entity, AuditLog.entity_id)
+
+
+@event.listens_for(Person, "before_insert")
+@event.listens_for(Person, "before_update")
+def _sync_person_rrn_hashes(_mapper, _connection, target: Person) -> None:  # noqa: ANN001
+    target.rrn_hash = rrn_hash(target.rrn)
+    target.head_rrn_hash = rrn_hash(target.head_rrn)
+
+
 class AiJob(Base):
     __tablename__ = "ai_job"
     __table_args__ = {"sqlite_autoincrement": True}  # 삭제된 ID 재사용 방지
@@ -242,4 +283,5 @@ class ExplanationCache(Base):
     key: Mapped[str] = mapped_column(String(120), primary_key=True)  # request_id:resource_id:score_version
     text: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String(10), default="rule")  # rule|llm
+    facts_hash: Mapped[str] = mapped_column(String(16), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

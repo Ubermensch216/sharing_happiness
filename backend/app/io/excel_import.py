@@ -21,12 +21,13 @@ from sqlalchemy.orm import Session
 
 from ..ai.fallback_rules import infer_category
 from ..codes import (
-    DISABILITY_GRADES,DISABILITY_TYPES, canonical_qualifications, classify_qualifications,
+    MEDICAL_AID_TYPES, canonical_qualifications, classify_qualifications,
     join_qualifications, normalize_disability_grade, normalize_disability_type, normalize_gender,
-    normalize_rrn, normalize_type, parse_rrn, qualification_class, split_qualifications, type_of_category,
+    normalize_medical_aid, normalize_rrn, normalize_type, parse_rrn, qualification_class, split_qualifications,
+    type_of_category,
 )
 from ..db.models import Allocation, Donor, Person, Request, Resource
-from ..services import roster as roster_svc
+from ..services import catalog, roster as roster_svc
 from ..services.allocation import recompute_resource_allocated
 from ..services.roster import ROSTER_DROPPED
 from ..services.settings import rrn_formatter
@@ -197,6 +198,9 @@ class Importer:
         self.donors: dict[tuple[str, str], Donor] = {(d.name, d.phone): d for d in s.scalars(select(Donor))}
         self.by_rrn: dict[str, Person] = {p.rrn: p for p in everyone if p.rrn}
         self.everyone = everyone
+        self.qualifications_map = catalog.qualifications_raw(s)
+        self.disability_types = catalog.disability_types_raw(s)
+        self.disability_grades = catalog.disability_grades_raw(s)
 
     def _upsert_person(self, d: dict[str, Any], *, history_only: bool = False) -> tuple[Person, bool]:
         """주민번호(완전한 13자리)가 명부에 있으면 그 사람, 아니면 (성명, 행정동, 보호구분)으로 조회·생성하고
@@ -235,7 +239,7 @@ class Importer:
         for raw in rows:
             d = map_row(raw, {**BENEFICIARY_MAP, **self.extra})
             name = str(d.get("name", "")).strip()
-            t = normalize_type(d.get("type"))
+            t = catalog.normalize_type(self.s, d.get("type"))
             if not name or not t:
                 invalid += 1
                 continue
@@ -285,10 +289,15 @@ class Importer:
         if not rrn:
             return "가구원주민등록번호가 없거나 형식이 올바르지 않습니다(13자리, 마스킹 불가)"
         vals: dict[str, Any] = {"name": name}
-        for f in ("district", "head_name", "relation_to_head", "address", "medical_aid", "phone", "mobile",
+        for f in ("district", "head_name", "relation_to_head", "address", "phone", "mobile",
                   "held_qualifications"):
             if f in present:
                 vals[f] = str(present[f] if present[f] is not None else "").strip()
+        if "medical_aid" in present:
+            ma = normalize_medical_aid(present["medical_aid"])
+            if ma and ma not in MEDICAL_AID_TYPES:
+                warnings.append({"row": rown, "reason": f"알 수 없는 의료급여 '{ma}' (그대로 저장)"})
+            vals["medical_aid"] = ma
         if not vals.get("district"):
             vals.pop("district", None)
         if "household_size" in present:
@@ -302,19 +311,19 @@ class Importer:
                 warnings.append({"row": rown, "reason": "가구주주민번호 형식이 올바르지 않아 비웠습니다"})
             vals["head_rrn"] = hr
         if "qualification" in present:                    # 한 칸에 여러 자격명(쉼표·슬래시·가운뎃점·줄바꿈) 허용
-            items = split_qualifications(present["qualification"])
+            items = split_qualifications(present["qualification"], self.qualifications_map)
             for q in items:
-                if not qualification_class(q):
+                if not qualification_class(q, self.qualifications_map):
                     warnings.append({"row": rown, "reason": f"알 수 없는 자격명 '{q}' (그대로 저장)"})
             vals["qualifications"] = items
         if "disability_type" in present:
-            t = normalize_disability_type(present["disability_type"])
-            if t and t not in DISABILITY_TYPES:
+            t = normalize_disability_type(present["disability_type"], self.disability_types)
+            if t and t not in self.disability_types:
                 warnings.append({"row": rown, "reason": f"알 수 없는 장애유형 '{t}' (그대로 저장)"})
             vals["disability_type"] = t
         if "disability_grade" in present:
-            g = normalize_disability_grade(present["disability_grade"])
-            if g and g not in DISABILITY_GRADES:
+            g = normalize_disability_grade(present["disability_grade"], self.disability_grades)
+            if g and g not in self.disability_grades:
                 warnings.append({"row": rown, "reason": f"알 수 없는 장애정도 '{g}' (그대로 저장)"})
             vals["disability_grade"] = g
         bd, gender = parse_rrn(rrn)
@@ -328,10 +337,10 @@ class Importer:
     def _finish_roster_vals(self, vals: dict[str, Any], rown: Any, warnings: list[dict]) -> None:
         """행 합치기가 끝난 뒤 자격명 목록을 정렬하고 자격분류·보호구분을 정한다. 보유자격은 별도 항목이라 여기서 보지 않는다."""
         if "qualifications" in vals:
-            q = canonical_qualifications(vals["qualifications"])
+            q = canonical_qualifications(vals["qualifications"], self.qualifications_map)
             vals["qualifications"] = q
             vals["qualification"] = join_qualifications(q)
-            vals["qualification_class"] = classify_qualifications(q)
+            vals["qualification_class"] = classify_qualifications(q, self.qualifications_map)
             prot = roster_svc.protection_for_class(self.s, vals["qualification_class"])
             if prot:
                 vals["protection_class"] = prot
@@ -511,7 +520,7 @@ class Importer:
                     for r in self.s.scalars(select(Resource))}
         for raw in rows:
             d = map_row(raw, {**RESOURCE_MAP, **self.extra})
-            t = normalize_type(d.get("type")) or type_of_category(str(d.get("category", "")))
+            t = catalog.normalize_type(self.s, d.get("type")) or catalog.type_of_category(self.s, str(d.get("category", "")))
             donor_name = str(d.get("donor_name", "")).strip()
             qty = to_int(d.get("qty"))
             if not t or qty <= 0:
@@ -563,7 +572,7 @@ class Importer:
         for raw in rows:
             d = map_row(raw, {**ALLOCATION_MAP, **self.extra})
             name = str(d.get("name", "")).strip()
-            t = normalize_type(d.get("type")) or type_of_category(str(d.get("category", "")))
+            t = catalog.normalize_type(self.s, d.get("type")) or catalog.type_of_category(self.s, str(d.get("category", "")))
             if not name or not t:
                 invalid += 1
                 continue

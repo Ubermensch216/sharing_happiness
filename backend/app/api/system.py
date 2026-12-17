@@ -72,8 +72,11 @@ def review_list(db: Session = Depends(get_db)):
                       .order_by(Request.id)).scalars().all()
     ress = db.scalars(select(Resource).where(Resource.review_reason != "", Resource.reviewed.is_(False)).order_by(Resource.id)).all()
     cat_labels = catalog.category_labels(db)
-    items = [{"kind": "request", "id": r.id, "reason": ser.humanize_review_reason(r.review_reason, cat_labels), "detail": ser.request_out(r, r.person)} for r in reqs]
-    items += [{"kind": "resource", "id": r.id, "reason": ser.humanize_review_reason(r.review_reason, cat_labels), "detail": ser.resource_out(r, cat_labels=cat_labels)} for r in ress]
+    type_icons = catalog.type_icons(db)
+    items = [{"kind": "request", "id": r.id, "reason": ser.humanize_review_reason(r.review_reason, cat_labels),
+              "detail": ser.request_out(r, r.person, cat_labels=cat_labels, type_icons=type_icons)} for r in reqs]
+    items += [{"kind": "resource", "id": r.id, "reason": ser.humanize_review_reason(r.review_reason, cat_labels),
+               "detail": ser.resource_out(r, cat_labels=cat_labels, type_icons=type_icons)} for r in ress]
     return {"count": len(items), "items": items}
 
 
@@ -90,7 +93,7 @@ def review_resolve(kind: str, item_id: int, body: dict, request: HttpRequest, db
         before = {"type": r.type, "category": r.category}
         if action == "accept_ai" and r.ai_category:
             r.category = r.ai_category
-            r.type = type_of_category(r.ai_category) or r.type
+            r.type = catalog.type_of_category(db, r.ai_category) or r.type
             r.version += 1
         r.reviewed = True
         audit.log(db, "review.resource", "resource", r.id, before=before, after={"type": r.type, "category": r.category, "action": action}, actor=actor(request))

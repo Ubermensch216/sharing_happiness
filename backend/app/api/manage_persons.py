@@ -15,7 +15,7 @@ from ..matching import eligibility as el
 from ..matching.context import DONE, MatchContext
 from ..services import audit, catalog
 from ..services import roster as roster_svc
-from ..services.roster import ROSTER_DROPPED, head_filter, household_head, household_members, is_member, member_filter
+from ..services.roster import ROSTER_DROPPED, find_head, head_filter, household_head, household_members, is_member, member_filter
 from ..services.settings import rrn_formatter
 from . import serializers as ser
 from .deps import actor, get_db
@@ -25,6 +25,17 @@ from .manage_common import (
 )
 
 router = APIRouter()
+
+
+def _birth_dates_from_6(yymmdd: str) -> list[date]:
+    yy, mm, dd = int(yymmdd[:2]), int(yymmdd[2:4]), int(yymmdd[4:6])
+    out: list[date] = []
+    for century in (1900, 2000):
+        try:
+            out.append(date(century + yy, mm, dd))
+        except ValueError:
+            pass
+    return out
 
 
 @router.get("/persons")
@@ -46,14 +57,15 @@ def persons(q: str = "", protection: str = "", district: str = "", gender: str =
         conds = [Person.name.contains(q_clean), Person.phone.contains(q_clean), Person.district.contains(q_clean),
                  Person.mobile.contains(q_clean), Person.head_name.contains(q_clean), Person.address.contains(q_clean),
                  Person.qualification.contains(q_clean)]
-        if re.fullmatch(r"\d{6}", q_clean):          # 생년월일 6자리(주민번호 앞자리)로만 찾을 수 있다
-            conds.append(Person.rrn.startswith(q_clean))
-        if heads_only:                                # 가구원 이름·주민번호 앞자리로 찾아도 그 가구주가 나온다
+        cand_dates = _birth_dates_from_6(q_clean) if re.fullmatch(r"\d{6}", q_clean) else []
+        if cand_dates:                                # 생년월일 6자리(주민번호 앞자리)로 검색 — 암호화된 rrn 대신 birth_date 조회
+            conds.append(Person.birth_date.in_(cand_dates))
+        if heads_only:                                # 가구원 이름·생년월일 6자리로 찾아도 그 가구주가 나온다
             m_conds = [Person.name.contains(q_clean)]
-            if re.fullmatch(r"\d{6}", q_clean):
-                m_conds.append(Person.rrn.startswith(q_clean))
-            member_heads = select(Person.head_rrn).where(member_filter(), Person.head_rrn != "", or_(*m_conds))
-            conds.append(Person.head_rrn.in_(member_heads))
+            if cand_dates:
+                m_conds.append(Person.birth_date.in_(cand_dates))
+            member_heads = select(Person.head_rrn_hash).where(member_filter(), Person.head_rrn_hash != "", or_(*m_conds))
+            conds.append(Person.head_rrn_hash.in_(member_heads))
         stmt = stmt.where(or_(*conds))
     if heads_only:
         stmt = stmt.where(head_filter())
@@ -80,12 +92,12 @@ def persons(q: str = "", protection: str = "", district: str = "", gender: str =
     rows = list(db.scalars(stmt.offset((page - 1) * size).limit(size)))
     show_rrn = rrn_formatter(db)
     # 화면의 가구주 행 아래에 펼쳐 볼 가구원 목록(한 번의 조회로)
-    head_rrns = {p.head_rrn for p in rows if p.head_rrn and not is_member(p)}
+    head_hashes = {p.head_rrn_hash for p in rows if p.head_rrn_hash and not is_member(p)}
     by_head: dict[str, list[Person]] = {}
-    if head_rrns:
-        for m in db.scalars(select(Person).where(Person.head_rrn.in_(head_rrns), member_filter())
+    if head_hashes:
+        for m in db.scalars(select(Person).where(Person.head_rrn_hash.in_(head_hashes), member_filter())
                             .order_by(Person.birth_date, Person.id)):
-            by_head.setdefault(m.head_rrn, []).append(m)
+            by_head.setdefault(m.head_rrn_hash, []).append(m)
     # 목록에 보여 줄 최근 배부 1건과 전체 배부 건수(확정·배부완료)
     ids = [p.id for p in rows]
     last: dict[int, dict] = {}
@@ -102,10 +114,24 @@ def persons(q: str = "", protection: str = "", district: str = "", gender: str =
         item = ser.person_out(p, show_rrn)
         item["last_allocation"] = last.get(p.id)
         item["allocation_count"] = counts.get(p.id, 0)
-        ms = [] if is_member(p) else by_head.get(p.head_rrn, [])
+        ms = [] if is_member(p) else by_head.get(p.head_rrn_hash, [])
         item["members"] = [ser.member_out(m, show_rrn) for m in ms]
         out.append(item)
     return page_out(total, out, page, size)
+
+
+@router.get("/persons/{pid}")
+def person_detail(pid: int, db: Session = Depends(get_db)):
+    """단건 대상자 상세 조회(소속 가구원 또는 소속 가구주 요약 포함)."""
+    p = db.get(Person, pid)
+    if p is None:
+        raise HTTPException(404, "대상자를 찾을 수 없습니다")
+    show_rrn = rrn_formatter(db)
+    item = ser.person_out(p, show_rrn)
+    item["members"] = [] if is_member(p) else [ser.member_out(m, show_rrn) for m in household_members(db, p)]
+    head = find_head(db, p) if is_member(p) else None
+    item["head"] = ser.member_out(head, show_rrn) if head is not None else None
+    return item
 
 
 @router.get("/persons/{pid}/summary")
@@ -114,8 +140,10 @@ def person_summary(pid: int, month: str | None = None, db: Session = Depends(get
     p = db.get(Person, pid)
     if p is None:
         raise HTTPException(404, "대상자를 찾을 수 없습니다")
-    ctx = MatchContext.build(db, month=month, with_vectors=False)
+    ctx = MatchContext.for_person(db, p, month=month)
     type_names = catalog.type_names(db)
+    cat_labels = catalog.category_labels(db)
+    type_icons = catalog.type_icons(db)
 
     cooldowns: list[dict] = []
     for t_code in catalog.type_codes(db):
@@ -132,7 +160,7 @@ def person_summary(pid: int, month: str | None = None, db: Session = Depends(get
     for a in drafts:
         if a.request_id:
             draft_by_req.setdefault(a.request_id, []).append(a.id)
-    open_reqs = [r for r in ctx.requests.values() if r.person_id == pid]
+    open_reqs = list(ctx.requests.values())
     open_reqs.sort(key=lambda r: (r.requested_at or ctx.today, r.id), reverse=True)
 
     recent_allocs = list(db.scalars(
@@ -142,16 +170,16 @@ def person_summary(pid: int, month: str | None = None, db: Session = Depends(get
         .limit(10)
     ))
 
+    show_rrn = rrn_formatter(db)
     household = []
-    if p.head_rrn:
+    if p.head_rrn_hash:
         household = [
-            {"id": m.id, "name": m.name, "relation_to_head": m.relation_to_head or "", "gender": m.gender or "",
-             "birth_date": ser.d(m.birth_date), "is_self": m.id == p.id, "is_head": not is_member(m)}
-            for m in db.scalars(select(Person).where(Person.head_rrn == p.head_rrn).order_by(Person.birth_date, Person.id))
+            {**ser.member_out(m, show_rrn), "is_self": m.id == p.id, "is_head": not is_member(m)}
+            for m in db.scalars(select(Person).where(Person.head_rrn_hash == p.head_rrn_hash).order_by(Person.birth_date, Person.id))
         ]
     head = household_head(db, p)
     return {
-        "person": ser.person_out(p, rrn_formatter(db)),
+        "person": ser.person_out(p, show_rrn),
         # 가구원이면 요청·배부·한도는 가구주 기준이다. 화면은 head_id 로 가구주 요약을 열어야 한다.
         "head_id": head.id if head.id != p.id else None,
         "household": household,
@@ -160,8 +188,8 @@ def person_summary(pid: int, month: str | None = None, db: Session = Depends(get
         "max_monthly_allocations": int(ctx.settings["max_monthly_allocations"]),
         "cooldowns": cooldowns,
         "stats_12m": {"count": ctx.count_12m.get(pid, 0), "amount": int(ctx.amount_12m.get(pid, 0))},
-        "open_requests": [ser.request_out(r, p, ctx.today, draft_by_req.get(r.id)) for r in open_reqs],
-        "recent_allocations": [ser.allocation_out(a, p) for a in recent_allocs],
+        "open_requests": [ser.request_out(r, p, ctx.today, draft_by_req.get(r.id), cat_labels=cat_labels, type_icons=type_icons) for r in open_reqs],
+        "recent_allocations": [ser.allocation_out(a, p, type_icons=type_icons) for a in recent_allocs],
     }
 
 
@@ -206,16 +234,24 @@ def person_update(pid: int, body: dict, request: HttpRequest, db: Session = Depe
     elif p.qualification_class:           # 자격분류가 있으면 보호구분은 자격분류를 따른다(직접 변경보다 우선)
         p.protection_class = roster_svc.protection_for_class(db, p.qualification_class)
     if roster.get("rrn") and before.get("rrn") != roster["rrn"]:
-        rrn_bd, rrn_gender = parse_rrn(roster["rrn"])   # 주민번호가 바뀌면 생년월일·성별을 따라 맞춘다(직접 입력한 값 우선)
+        rrn_bd, rrn_gender = parse_rrn(roster["rrn"])   # 주민번호가 바뀌면 생년월일·성별을 따라 맞춘다(직접 변경한 값 우선)
         if rrn_bd and not body.get("birth_date"):
+            before.setdefault("birth_date", p.birth_date.isoformat() if p.birth_date else None)
+            before.setdefault("birth_year", p.birth_year)
             p.birth_date, p.birth_year = rrn_bd, rrn_bd.year
-        if rrn_gender and not body.get("gender"):
+        if rrn_gender and (not body.get("gender") or p.gender == before.get("gender")):
+            before.setdefault("gender", p.gender)
             p.gender = rrn_gender
+    if p.relation_to_head == "본인" and p.rrn and not p.head_rrn:
+        before.setdefault("head_rrn", p.head_rrn)
+        p.head_rrn = p.rrn
     p.history_only = False
-    if {"relation_to_head", "head_rrn", "rrn"} & roster.keys():
+    if {"relation_to_head", "head_rrn", "rrn"} & roster.keys() or "head_rrn" in before:
         db.flush()
         roster_svc.rehome_member_records(db)       # 가구원이 됐으면 그 요청·배부를 가구주에게
-    audit.log(db, "person.update", "person", p.id, before=audit_safe(before), actor=actor(request))
+    after = {k: (getattr(p, k).isoformat() if k == "birth_date" and getattr(p, k) else getattr(p, k))
+             for k in before}
+    audit.log(db, "person.update", "person", p.id, before=audit_safe(before), after=audit_safe(after), actor=actor(request))
     db.commit()
     return ser.person_out(p, rrn_formatter(db))
 

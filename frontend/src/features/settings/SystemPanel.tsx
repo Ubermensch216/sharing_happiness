@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api'
 import { useUi } from '../../store'
-import { SecuritySection } from '../auth/AuthGate'
+import { SecuritySection, UserManagementSection, useAuthUser } from '../auth/AuthGate'
+import { UpdatePanel } from './UpdatePanel'
 import type { AiStatus, Branding } from '../../types'
 import { Field } from '../../components/ui'
 import { Icon, Moon, Sun, CircleCheck, Circle, Leaf } from '../../components/icons'
@@ -69,14 +70,17 @@ const Status = ({ ok, on, off }: { ok: boolean; on: string; off: string }) =>
 
 export function SystemPanel() {
   const ui = useUi(); const qc = useQueryClient()
+  const me = useAuthUser()
+  const isAdmin = !me || me.role === 'admin'
   const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<AiStatus>('/api/ai/status'), refetchInterval: 8000 })
   const backups = useQuery({ queryKey: ['backups'], queryFn: () => api.get<{ name: string; size: number; at: string }[]>('/api/backups') })
   const audit = useQuery({ queryKey: ['audit'], queryFn: () => api.get<{ items: any[]; total: number }>('/api/audit?size=40') })
   return (
     <div className="grid items-start gap-4 xl:grid-cols-2">
       <div className="space-y-4">
-        <BrandingSection />
+        {isAdmin && <BrandingSection />}
         <SecuritySection />
+        {isAdmin && <UserManagementSection />}
         <section className="card space-y-2 p-4">
           <h2 className="font-bold">화면</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -95,13 +99,14 @@ export function SystemPanel() {
             {!ai.data.enabled && <li style={{ color: 'var(--warn)' }}>AI 기능이 꺼져 있습니다(HAPPY_AI=0). 규칙 엔진만 동작합니다.</li>}
           </ul>}
           <p className="text-xs" style={{ color: 'var(--muted)' }}>AI가 꺼져도 매칭 보드·점수·확정은 정상 동작합니다. 모든 추론은 이 PC의 Ollama에서만 수행됩니다.</p>
-          <button className="btn btn-sm" onClick={async () => { try { const r = await api.post<{ queued: number }>('/api/ai/reanalyze'); ui.toast('ok', `${r.queued}건 재분석을 예약했습니다`) } catch (e: any) { ui.toast('error', e.message) } }}>전체 재분석</button>
+          {isAdmin && <button className="btn btn-sm" onClick={async () => { try { const r = await api.post<{ queued: number }>('/api/ai/reanalyze'); ui.toast('ok', `${r.queued}건 재분석을 예약했습니다`) } catch (e: any) { ui.toast('error', e.message) } }}>전체 재분석</button>}
         </section>
       </div>
       <div className="space-y-4">
+        {isAdmin && <UpdatePanel />}
         <section className="card space-y-2 p-4">
           <div className="flex items-center justify-between"><h2 className="font-bold">백업</h2>
-            <button className="btn btn-sm" onClick={async () => { try { const r = await api.post<{ file: string }>('/api/backup'); ui.toast('ok', `백업 생성: ${r.file}`); qc.invalidateQueries({ queryKey: ['backups'] }) } catch (e: any) { ui.toast('error', e.message) } }}>지금 백업</button></div>
+            {isAdmin && <button className="btn btn-sm" onClick={async () => { try { const r = await api.post<{ file: string }>('/api/backup'); ui.toast('ok', `백업 생성: ${r.file}`); qc.invalidateQueries({ queryKey: ['backups'] }) } catch (e: any) { ui.toast('error', e.message) } }}>지금 백업</button>}</div>
           <p className="text-xs" style={{ color: 'var(--muted)' }}>시작할 때, 엑셀 가져오기 전, 확정 후(5분 간격)에 자동 백업됩니다. 복원하려면 서버를 끄고 var\backups의 파일을 var\happiness.db 로 덮어쓰세요.</p>
           <ul className="max-h-32 space-y-0.5 overflow-auto text-xs">{backups.data?.map(b => <li key={b.name}>{b.at.replace('T', ' ')} · {b.name} · {(b.size / 1024).toFixed(0)}KB</li>)}</ul>
         </section>

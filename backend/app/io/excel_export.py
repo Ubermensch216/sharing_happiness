@@ -24,6 +24,13 @@ def _iso(d) -> str:
     return d.isoformat() if d else ""
 
 
+def _safe_cell(v):
+    """엑셀 수식 인젝션(=, +, -, @, 탭/개행으로 시작하는 문자열) 무력화."""
+    if isinstance(v, str) and v and v[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
+
+
 def rows_for(s: Session, kind: str, month: str | None = None) -> list[list]:
     type_names = catalog.type_names(s)
     out: list[list] = []
@@ -62,7 +69,7 @@ def build_workbook(s: Session, kinds: list[str], month: str | None = None) -> by
         ws = wb.create_sheet(titles[kind])
         ws.append(HEADERS[kind])
         for r in rows_for(s, kind, month):
-            ws.append(r)
+            ws.append([_safe_cell(v) for v in r])
         for c in ws[1]:
             c.font = Font(bold=True)
             c.fill = PatternFill("solid", fgColor="EDE7DA")

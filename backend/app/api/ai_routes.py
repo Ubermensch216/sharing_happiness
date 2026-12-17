@@ -1,4 +1,5 @@
-"""AI 기능 엔드포인트. 모두 '제안'만 반환하며 DB 는 사용자가 확정할 때만 바뀐다."""
+"""AI 기능 엔드포인트. 모두 '제안'만 반환하며 DB 는 사용자가 확정할 때만 바뀐다.
+대화형 AI 호출도 백그라운드 AiQueue 와 동일한 ollama_slot() 으로 직렬화해 OLLAMA_NUM_PARALLEL=1 을 준수한다."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request as HttpRequest, UploadFile
@@ -9,8 +10,11 @@ from sqlalchemy.orm import Session
 from .. import config
 from ..ai import assist, enrich
 from ..ai.ollama_client import OllamaError, OllamaUnavailable, active_client, get_client
+from ..ai.queue import ollama_slot
 from ..db.models import Request, Resource
 from ..io.excel_import import MAPS
+from ..services import catalog
+from .branding import sniff_image
 from .deps import get_db
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -34,28 +38,39 @@ class TextIn(BaseModel):
 
 
 @router.post("/parse/request")
-async def parse_request(body: TextIn):
+async def parse_request(body: TextIn, db: Session = Depends(get_db)):
     if not body.text.strip():
         raise HTTPException(422, "문장을 입력하세요")
-    return await enrich.parse_request_preview(active_client(), body.text, body.type_hint)
+    taxonomy = catalog.ai_taxonomy(db)
+    db.commit()
+    async with ollama_slot():
+        return await enrich.parse_request_preview(active_client(), body.text, body.type_hint, taxonomy)
 
 
 @router.post("/parse/resource")
-async def parse_resource(body: TextIn):
+async def parse_resource(body: TextIn, db: Session = Depends(get_db)):
     if not body.text.strip():
         raise HTTPException(422, "문장을 입력하세요")
-    return await enrich.parse_resource_preview(active_client(), body.text)
+    taxonomy = catalog.ai_taxonomy(db)
+    db.commit()
+    async with ollama_slot():
+        return await enrich.parse_resource_preview(active_client(), body.text, taxonomy)
 
 
 @router.post("/parse/resource-photo")
-async def parse_photo(file: UploadFile = File(...)):
+async def parse_photo(file: UploadFile = File(...), db: Session = Depends(get_db)):
     if not config.AI_ENABLED:
         raise HTTPException(503, "AI 가 꺼져 있습니다")
     data = await file.read(MAX_PHOTO_BYTES + 1)
     if len(data) > MAX_PHOTO_BYTES:
         raise HTTPException(413, "이미지가 너무 큽니다 (최대 10MB)")
+    if sniff_image(data) is None:
+        raise HTTPException(415, "PNG·JPG·GIF·WEBP 이미지만 분석할 수 있습니다")
+    taxonomy = catalog.ai_taxonomy(db)
+    db.commit()
     try:
-        return await enrich.parse_resource_photo(get_client(), data)
+        async with ollama_slot():
+            return await enrich.parse_resource_photo(get_client(), data, taxonomy)
     except (OllamaUnavailable, OllamaError, ValueError) as e:
         raise HTTPException(503, f"사진 분석에 실패했습니다: {e}") from e
 
@@ -71,7 +86,8 @@ async def map_headers(body: HeaderIn):
         raise HTTPException(422, "kind 는 beneficiaries|resources|allocations")
     fields = sorted(set(MAPS[body.kind].values()))
     unknown = [h for h in body.headers if h not in MAPS[body.kind]]
-    return await assist.suggest_headers(active_client(), unknown, fields)
+    async with ollama_slot():
+        return await assist.suggest_headers(active_client(), unknown, fields)
 
 
 @router.get("/explain")

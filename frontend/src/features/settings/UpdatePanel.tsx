@@ -63,16 +63,16 @@ export function UpdatePanel() {
   }
 
   if (status.isError) return (
-    <section className="card max-w-2xl space-y-2 p-4">
+    <section className="card space-y-2 p-4">
       <h2 className="font-bold">프로그램 업데이트</h2>
       <p className="text-sm" style={{ color: 'var(--warn)' }}>업데이트 상태를 불러오지 못했습니다. 프로그램을 재실행한 뒤 다시 열어 주세요.</p>
     </section>
   )
-  if (!s) return <div role="status" aria-busy="true" className="skeleton h-40 max-w-2xl" />
+  if (!s) return <div role="status" aria-busy="true" className="skeleton h-40" />
 
   const muted = { color: 'var(--muted)' }
   return (
-    <section className="card max-w-2xl space-y-3 p-4" aria-live="polite">
+    <section className="card space-y-3 p-4" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-bold">프로그램 업데이트</h2>
         {s.supported && s.local &&

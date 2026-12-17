@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..codes import RESOURCE_COLORS, valid_color
 from ..db.models import Allocation, Donor, Resource
 from ..io.excel_import import district_from_addr
@@ -108,7 +109,7 @@ def resource_create(body: ResourceIn, request: HttpRequest, db: Session = Depend
     t = require_valid_type_category(db, body.type, body.category)
     if not valid_color(body.color):
         raise HTTPException(422, f"색상은 {list(RESOURCE_COLORS)} 중 하나")
-    donated = body.donated_at or date.today()
+    donated = body.donated_at or config.today()
     r = Resource(donor_id=_get_or_make_donor(db, body), type=t, category=body.category or catalog.default_category(db, t),
                  description=body.description, color=body.color, unit_price=body.unit_price, qty_total=body.qty_total,
                  expires_at=body.expires_at, donated_at=donated, month=donated.strftime("%Y-%m"))
@@ -117,7 +118,7 @@ def resource_create(body: ResourceIn, request: HttpRequest, db: Session = Depend
     audit.log(db, "resource.create", "resource", r.id, after={"type": t, "qty": body.qty_total}, actor=actor(request))
     db.commit()
     enqueue_ai(request, "resource", r.id)
-    return ser.resource_out(r, cat_labels=catalog.category_labels(db))
+    return ser.resource_out(r, cat_labels=catalog.category_labels(db), type_icons=catalog.type_icons(db))
 
 
 @router.patch("/resources/{rid}")
@@ -125,37 +126,59 @@ def resource_update(rid: int, body: dict, request: HttpRequest, db: Session = De
     r = db.get(Resource, rid)
     if r is None:
         raise HTTPException(404, "자원을 찾을 수 없습니다")
+    before: dict = {}
     text_changed = False
     if "qty_total" in body:
-        q = int(body["qty_total"])
-        if q < r.qty_allocated:
+        try:
+            q = int(body["qty_total"])
+        except (TypeError, ValueError) as e:
+            raise HTTPException(422, "수량은 숫자여야 합니다") from e
+        if q < r.qty_allocated or q < 0:
             raise HTTPException(422, f"이미 배부된 수량({r.qty_allocated})보다 작게 줄일 수 없습니다")
+        before["qty_total"] = r.qty_total
         r.qty_total = q
-    for k in ("description", "unit_price"):
-        if k in body:
-            setattr(r, k, body[k])
-            text_changed = text_changed or k == "description"
+    if "description" in body:
+        before["description"] = r.description
+        r.description = str(body["description"] or "")[:200]
+        text_changed = True
+    if "unit_price" in body:
+        try:
+            up = int(body["unit_price"])
+        except (TypeError, ValueError) as e:
+            raise HTTPException(422, "단가는 0 이상의 숫자여야 합니다") from e
+        if up < 0:
+            raise HTTPException(422, "단가는 0 이상이어야 합니다")
+        before["unit_price"] = r.unit_price
+        r.unit_price = up
     if "category" in body:
         if body["category"] and not catalog.is_valid_category(db, body["category"], r.type):
             raise HTTPException(422, "세부분류가 유형과 맞지 않습니다")
+        before["category"] = r.category
         r.category = body["category"] or catalog.default_category(db, r.type)
         r.reviewed = True
     if "color" in body:
         if not valid_color(body["color"]):
             raise HTTPException(422, f"색상은 {list(RESOURCE_COLORS)} 중 하나")
+        before["color"] = r.color
         r.color = body["color"] or ""
     if "expires_at" in body:
-        r.expires_at = date.fromisoformat(body["expires_at"]) if body["expires_at"] else None
+        before["expires_at"] = r.expires_at.isoformat() if r.expires_at else None
+        try:
+            r.expires_at = date.fromisoformat(body["expires_at"]) if body["expires_at"] else None
+        except (TypeError, ValueError) as e:
+            raise HTTPException(422, "유통기한 형식이 올바르지 않습니다 (YYYY-MM-DD)") from e
     if "reviewed" in body:
+        before["reviewed"] = r.reviewed
         r.reviewed = bool(body["reviewed"])
     r.version += 1
     if text_changed:
         r.ai_status = "none"
-    audit.log(db, "resource.update", "resource", r.id, after={k: body[k] for k in body}, actor=actor(request))
+    after = {k: (getattr(r, k).isoformat() if k == "expires_at" and getattr(r, k) else getattr(r, k)) for k in before}
+    audit.log(db, "resource.update", "resource", r.id, before=before, after=after, actor=actor(request))
     db.commit()
     if text_changed:
         enqueue_ai(request, "resource", r.id)
-    return ser.resource_out(r, cat_labels=catalog.category_labels(db))
+    return ser.resource_out(r, cat_labels=catalog.category_labels(db), type_icons=catalog.type_icons(db))
 
 
 @router.delete("/resources/{rid}")

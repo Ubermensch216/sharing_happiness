@@ -1,4 +1,5 @@
-import type { CodeTable, PersonItem } from '../types'
+import { ApiError, api } from '../api'
+import type { CodeTable, HouseholdMember, HouseholdMemberBrief, PersonItem, PersonSummary } from '../types'
 
 /** 서버 코드표가 오기 전·구버전 서버용 기본 코드값(backend/app/codes.py 와 같은 값). */
 export const DEFAULT_QUALIFICATIONS: Record<string, string[]> = {
@@ -54,12 +55,19 @@ export interface RosterFormValues {
   held_qualifications: string
 }
 
+export function normalizeMedicalAid(raw?: string | null): string {
+  const s = (raw ?? '').replace(/\s+/g, '')
+  if (!s || ['없음', '해당없음', '미해당', '비대상', '-'].includes(s)) return ''
+  const m = /^(?:(?:기초)?의료(?:급여)?|제)?\(?([12])종?\)?$/.exec(s)
+  return m ? `${m[1]}종` : (raw ?? '').trim()
+}
+
 export function rosterFormFrom(p: Partial<PersonItem>): RosterFormValues {
   return {
     rrn: '', head_rrn: '',
     qualifications: [...(p.qualifications ?? [])], household_size: p.household_size ? String(p.household_size) : '',
     head_name: p.head_name ?? '', relation_to_head: p.relation_to_head ?? '', address: p.address ?? '',
-    medical_aid: p.medical_aid ?? '', disability_type: p.disability_type ?? '', disability_grade: p.disability_grade ?? '',
+    medical_aid: normalizeMedicalAid(p.medical_aid), disability_type: p.disability_type ?? '', disability_grade: p.disability_grade ?? '',
     mobile: p.mobile ?? '', held_qualifications: p.held_qualifications ?? '',
   }
 }
@@ -80,4 +88,59 @@ export function rosterBody(f: RosterFormValues): Record<string, string | string[
 /** 목록에 없는 기존 값(엑셀에서 들어온 값)도 잃지 않도록 선택지에 덧붙인다. */
 export function withCurrent(options: string[], value: string): string[] {
   return value && !options.includes(value) ? [...options, value] : options
+}
+
+/** 한국 주민등록번호(앞 6자리 + 뒷자리 첫 숫자)에서 생년월일(YYYY-MM-DD)과 성별을 추출한다. */
+export function parseRrn(raw?: string | null): { birthDate: string; gender: string } | null {
+  const s = (raw ?? '').trim().replace(/\s+/g, '')
+  const m = /^(\d{2})(\d{2})(\d{2})-?([0-9])/.exec(s)
+  if (!m) return null
+  const yy = Number(m[1])
+  const mm = Number(m[2])
+  const dd = Number(m[3])
+  const g = m[4]
+  const gender = '13579'.includes(g) ? '남' : '여'
+  const century = '1256'.includes(g) ? 1900 : '3478'.includes(g) ? 2000 : 1800
+  const year = century + yy
+  if (year < 1900 || mm < 1 || mm > 12 || dd < 1 || dd > 31) return null
+  const d = new Date(year, mm - 1, dd)
+  if (d.getFullYear() !== year || d.getMonth() !== mm - 1 || d.getDate() !== dd) return null
+  const now = new Date()
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const birthDate = `${year}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`
+  if (birthDate > todayIso) return null
+  return { birthDate, gender }
+}
+
+function toMemberBrief(m: HouseholdMember): HouseholdMemberBrief {
+  return {
+    id: m.id, name: m.name, relation_to_head: m.relation_to_head, gender: m.gender,
+    birth_date: m.birth_date, rrn_display: m.rrn_display ?? '', qualification: m.qualification ?? '',
+    roster_status: m.roster_status ?? '', disability_type: m.disability_type, disability_grade: m.disability_grade,
+    mobile: m.mobile, phone: m.phone,
+  }
+}
+
+/** 360도 요약 응답에서 소속 가구원 목록과 가구주 요약을 추출한다. */
+export function householdFromSummary(summary: PersonSummary): {
+  members: HouseholdMemberBrief[]
+  head: HouseholdMemberBrief | null
+} {
+  const hh = summary.household ?? []
+  const members = summary.person.is_member ? [] : hh.filter(m => !m.is_self && !m.is_head).map(toMemberBrief)
+  const headRaw = summary.person.is_member ? hh.find(m => m.is_head && !m.is_self) : undefined
+  return { members, head: headRaw ? toMemberBrief(headRaw) : null }
+}
+
+/** 대상자 단건 상세 조회. 구버전 백엔드(404)에서는 /summary 로 자동 폴백한다. */
+export async function fetchPersonDetail(id: number): Promise<PersonItem> {
+  try {
+    return await api.get<PersonItem>(`/api/persons/${id}`)
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) {
+      const summary = await api.get<PersonSummary>(`/api/persons/${id}/summary`)
+      return { ...summary.person, ...householdFromSummary(summary) }
+    }
+    throw e
+  }
 }

@@ -236,33 +236,30 @@ export default function IntakePage() {
       const createdAllocs: AllocationData[] = []
       const conflicts: string[] = []
       if (mode !== 'request_only') {
-        for (const sel of selectedList) {
-          try {
-            const draft = await api.post<AllocationData>('/api/allocations/drafts', {
-              request_id: req.id, resource_id: sel.item.resource.id, qty: sel.qty,
-              rule_override_note: overrideNote, month: ui.month,
+        try {
+          const res = await api.post<{ allocations: AllocationData[]; confirmed: number[] }>('/api/allocations/batch-confirm', {
+            request_id: req.id,
+            items: selectedList.map(sel => ({
+              resource_id: sel.item.resource.id,
+              qty: sel.qty,
+              expected_version: sel.item.resource.version,
+            })),
+            rule_override_note: overrideNote,
+            month: ui.month,
+          })
+          createdAllocs.push(...res.allocations)
+        } catch (err) {
+          if (err instanceof ApiError && err.isOverride && !overrideNote.trim()) {
+            setActiveRequestId(req.id)
+            setPendingOverride({
+              title: `${req.name}님 ← ${selectedList.map(s => `${s.item.resource.description} ×${s.qty}`).join(', ')}`,
+              violations: err.violations,
+              run: async (note) => { setPendingOverride(null); await executeWorkflow(mode, note) },
             })
-            const cm = await api.post<{ confirmed: number[]; conflicts: { draft_id: number; problems: { message: string }[] }[] }>(
-              '/api/allocations/commit', { draft_ids: [draft.id], month: ui.month, expected_versions: { [sel.item.resource.id]: sel.item.resource.version } })
-            if (cm.confirmed.includes(draft.id)) createdAllocs.push({ ...draft, status: 'confirmed' })
-            else {
-              // 확정하지 못한 배정은 남겨 두지 않는다(재고·월 한도를 붙잡지 않도록)
-              await api.del(`/api/allocations/drafts/${draft.id}`).catch(() => {})
-              conflicts.push(`${sel.item.resource.description}: ${cm.conflicts.flatMap(c => c.problems.map(p => p.message)).join(', ') || '확정 충돌'}`)
-            }
-          } catch (err) {
-            if (err instanceof ApiError && err.isOverride && !overrideNote.trim()) {
-              setActiveRequestId(req.id)
-              setPendingOverride({
-                title: `${req.name}님 ← ${sel.item.resource.description} ×${sel.qty}`,
-                violations: err.violations,
-                run: async (note) => { setPendingOverride(null); await executeWorkflow(mode, note) },
-              })
-              await invalidateAll()
-              return
-            }
-            conflicts.push(`${sel.item.resource.description}: ${(err as Error).message}`)
+            await invalidateAll()
+            return
           }
+          conflicts.push((err as Error).message)
         }
       }
 

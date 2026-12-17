@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs } from '../../api'
 import { STATUS_LABEL, resourceCode } from '../../design/tokens'
-import { rosterCodes } from '../../lib/roster'
+import { fetchPersonDetail, rosterCodes } from '../../lib/roster'
 import { useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
 import type { Page, PersonItem, ResourceCardData } from '../../types'
@@ -91,7 +91,11 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
     queryFn: () => api.get<Page<any>>(url),
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === tab ? prev : undefined),
   })
-  const reload = () => { qc.invalidateQueries({ queryKey: ['manage'] }); qc.invalidateQueries({ queryKey: ['board'] }) }
+  const reload = () => { qc.invalidateQueries({ queryKey: ['manage'] }); qc.invalidateQueries({ queryKey: ['board'] }); qc.invalidateQueries({ queryKey: ['person-detail'] }) }
+  const openPersonById = async (id: number) => {
+    try { setEditPerson(await fetchPersonDetail(id)) }
+    catch (e: any) { ui.toast('error', e.message) }
+  }
   const items = list.data?.items ?? []
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); ui.toast('ok', ok); reload() } catch (e: any) { ui.toast('error', e.message) } }
   const clearFilters = () => { setQ(''); setStatus(''); setMonthFilter(''); setTypeFilter(''); setGenderFilter(''); setRosterFilter(''); setClassFilter(''); setOnlyFree(false); setPage(1) }
@@ -194,7 +198,7 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
 
           {items.length > 0 && (
             tab === 'persons' ? <PersonsTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} onRequest={p => ui.set({ page: 'intake', intakeTab: 'new', intakePerson: p })} onEdit={setEditPerson}
-              onHistory={p => setHistory({ by: 'person', id: p.id, title: `${p.name}님 배부 내역` })} />
+              onOpenMember={openPersonById} onHistory={p => setHistory({ by: 'person', id: p.id, title: `${p.name}님 배부 내역` })} />
               : tab === 'requests' ? <RequestsTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} />
               : tab === 'resources' ? <ResourcesTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} onEdit={setEditRes} onAllot={r => setAllotId(r.id)}
               onHistory={r => setHistory({ by: 'resource', id: r.id, title: `${resourceCode(r.id)} ${r.description} · 받은 사람` })} />
@@ -211,7 +215,7 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
       {addingRes && <Modal title="자원 등록" wide="xl" onClose={() => setAddingRes(false)}><ResourceForm onSaved={r => { setAddingRes(false); if (r.qty_total > 0) setAllotId(r.id) }} /></Modal>}
       {history && <HistoryDialog {...history} onClose={() => setHistory(null)} />}
       {allotId !== null && <AllotDialog resourceId={allotId} onClose={() => setAllotId(null)} />}
-      {editPerson && <PersonEditor p={editPerson} onClose={() => setEditPerson(null)} onSaved={reload} />}
+      {editPerson && <PersonEditor key={editPerson.id ?? 'new'} p={editPerson} onClose={() => setEditPerson(null)} onSelectPerson={setEditPerson} onSaved={reload} />}
       {editRes && <ResourceEditor r={editRes} codes={codes} onClose={() => setEditRes(null)} onSaved={reload} />}
     </div>
   )

@@ -49,8 +49,9 @@ interface CommonProps {
   act: (fn: () => Promise<unknown>, ok: string) => void
 }
 
-export function PersonsTable({ items, onRequest, onEdit, onHistory, ...c }: CommonProps & {
+export function PersonsTable({ items, onRequest, onEdit, onHistory, onOpenMember, ...c }: CommonProps & {
   items: PersonItem[]; onRequest: (p: PersonItem) => void; onEdit: (p: PersonItem) => void; onHistory: (p: PersonItem) => void
+  onOpenMember?: (memberId: number) => void
 }) {
   return (
     <Table {...c} cols={[
@@ -86,10 +87,17 @@ export function PersonsTable({ items, onRequest, onEdit, onHistory, ...c }: Comm
               ? <span title="가구원은 대상자가 아닙니다">가구주 {p.head_name || '-'}<span className="ml-1 text-xs" style={{ color: 'var(--muted)' }}>({p.relation_to_head})</span></span>
               : p.members?.length
                 ? <span className="flex flex-wrap gap-x-2 gap-y-0.5">{p.members.map(m => (
-                    <span key={m.id} className="whitespace-nowrap" style={m.roster_status === 'dropped' ? { opacity: 0.6 } : undefined}
-                      title={[m.birth_date, m.qualification].filter(Boolean).join(' · ')}>
-                      {m.name}{m.relation_to_head && <span className="ml-0.5 text-xs" style={{ color: 'var(--muted)' }}>({m.relation_to_head})</span>}
-                    </span>))}</span>
+                    onOpenMember
+                      ? <button key={m.id} type="button" onClick={() => onOpenMember(m.id)}
+                          className="cursor-pointer whitespace-nowrap text-left underline-offset-2 hover:underline"
+                          style={m.roster_status === 'dropped' ? { opacity: 0.6 } : undefined}
+                          title={[`${m.name} 상세 정보 조회`, m.birth_date, m.qualification, m.disability_type].filter(Boolean).join(' · ')}>
+                          {m.name}{m.relation_to_head && <span className="ml-0.5 text-xs" style={{ color: 'var(--muted)' }}>({m.relation_to_head})</span>}
+                        </button>
+                      : <span key={m.id} className="whitespace-nowrap" style={m.roster_status === 'dropped' ? { opacity: 0.6 } : undefined}
+                          title={[m.birth_date, m.qualification].filter(Boolean).join(' · ')}>
+                          {m.name}{m.relation_to_head && <span className="ml-0.5 text-xs" style={{ color: 'var(--muted)' }}>({m.relation_to_head})</span>}
+                        </span>))}</span>
                 : dash}</td>
             <td>{p.household_size ?? dash}</td>
             <td className="whitespace-nowrap text-xs">{p.disability_type ? `${p.disability_type}${p.disability_grade ? ` · ${p.disability_grade}` : ''}` : dash}</td>

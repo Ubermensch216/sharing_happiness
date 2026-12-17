@@ -15,7 +15,7 @@ from ..matching import eligibility as el
 from ..matching.context import DONE, MatchContext
 from ..matching.engine import candidates_for_request, candidates_for_resource, preview_for_request
 from ..services import allocation as svc
-from ..services import autopilot, backup, catalog
+from ..services import audit, autopilot, backup, catalog
 from ..services.roster import household_head
 from . import serializers as ser
 from .deps import actor, get_db
@@ -32,27 +32,29 @@ def _alloc_error(e: svc.AllocationError) -> JSONResponse:
 @router.get("/board")
 def board(month: str | None = None, db: Session = Depends(get_db)):
     month = config.default_month(month)
-    ctx = MatchContext.build(db, month=month)
+    ctx = MatchContext.build(db, month=month, with_vectors=False)
     drafts = svc.list_drafts(db, month)
     by_req: dict[int, list[int]] = defaultdict(list)
     for a in drafts:
         if a.request_id:
             by_req[a.request_id].append(a.id)
     cat_labels = catalog.category_labels(db)
-    resources = [ser.resource_out(r, ctx, cat_labels=cat_labels) for r in ctx.resources.values()
+    type_icons = catalog.type_icons(db)
+    resources = [ser.resource_out(r, ctx, cat_labels=cat_labels, type_icons=type_icons) for r in ctx.resources.values()
                  if r.qty_remaining > 0 or ctx.draft_qty_by_resource.get(r.id)]
     completed = sum(1 for r in ctx.resources.values() if r.qty_remaining == 0 and r.qty_total > 0)
     # 정렬: 유통기한 임박 → 재고 많은 순
     resources.sort(key=lambda r: (not r["expiring_soon"], r["expiry_days"] if r["expiry_days"] is not None else 9999, -r["qty_free"]))
-    requests = [ser.request_out(r, ctx.persons[r.person_id], ctx.today, by_req.get(r.id)) for r in ctx.requests.values()]
+    requests = [ser.request_out(r, ctx.persons[r.person_id], ctx.today, by_req.get(r.id), cat_labels=cat_labels, type_icons=type_icons)
+                for r in ctx.requests.values()]
     requests.sort(key=lambda r: (-r["wait_days"], r["id"]))
     confirmed = list(db.scalars(select(Allocation).where(Allocation.status.in_(DONE), Allocation.month == month).order_by(Allocation.id.desc())))
     n_conf, n_open = len(confirmed), len(requests)
     return {
         "month": month, "today": ctx.today.isoformat(),
         "resources": resources, "requests": requests,
-        "drafts": [ser.allocation_out(a) for a in drafts],
-        "confirmed": [ser.allocation_out(a) for a in confirmed[:200]],
+        "drafts": [ser.allocation_out(a, type_icons=type_icons) for a in drafts],
+        "confirmed": [ser.allocation_out(a, type_icons=type_icons) for a in confirmed[:200]],
         "progress": {"confirmed": n_conf, "drafts": len(drafts), "open_requests": n_open,
                      "percent": round(100 * n_conf / (n_conf + n_open), 1) if (n_conf + n_open) else 0.0,
                      "completed_resources": completed},
@@ -232,6 +234,40 @@ def commit(body: CommitIn, request: HttpRequest, db: Session = Depends(get_db)):
     return out
 
 
+class BatchItemIn(BaseModel):
+    resource_id: int
+    qty: int = Field(default=1, ge=1)
+    expected_version: int | None = None
+
+
+class BatchConfirmIn(BaseModel):
+    request_id: int
+    items: list[BatchItemIn]
+    rule_override_note: str = ""
+    month: str | None = None
+
+
+@router.post("/allocations/batch-confirm")
+def batch_confirm(body: BatchConfirmIn, request: HttpRequest, db: Session = Depends(get_db)):
+    """창구 상담 등에서 여러 자원을 한 트랜잭션으로 원자적 일괄 확정."""
+    try:
+        allocs = svc.batch_confirm(
+            db, body.request_id, [it.model_dump() for it in body.items],
+            rule_override_note=body.rule_override_note, month=body.month, actor=actor(request),
+        )
+    except svc.AllocationError as e:
+        db.rollback()
+        return _alloc_error(e)
+    db.commit()
+    ids = [a.id for a in allocs]
+    if ids:
+        backup.make_backup(reason="commit", min_interval=300)
+        from ..ai.queue import broker
+        broker.publish({"type": "allocations_changed", "ids": ids})
+    type_icons = catalog.type_icons(db)
+    return {"allocations": [ser.allocation_out(a, type_icons=type_icons) for a in allocs], "confirmed": ids}
+
+
 @router.post("/allocations/{allocation_id}/cancel")
 def cancel(allocation_id: int, request: HttpRequest, reason: str = "", db: Session = Depends(get_db)):
     try:
@@ -240,17 +276,19 @@ def cancel(allocation_id: int, request: HttpRequest, reason: str = "", db: Sessi
         db.rollback()
         return _alloc_error(e)
     db.commit()
-    return ser.allocation_out(a)
+    return ser.allocation_out(a, type_icons=catalog.type_icons(db))
 
 
 @router.post("/allocations/{allocation_id}/deliver")
-def deliver(allocation_id: int, db: Session = Depends(get_db)):
+def deliver(allocation_id: int, request: HttpRequest, db: Session = Depends(get_db)):
     a = db.get(Allocation, allocation_id)
     if a is None or a.status not in DONE:
         raise HTTPException(404, "확정된 배부를 찾을 수 없습니다")
+    prev = a.status
     a.status = "delivered"
+    audit.log(db, "allocation.deliver", "allocation", a.id, before={"status": prev}, after={"status": "delivered"}, actor=actor(request))
     db.commit()
-    return ser.allocation_out(a)
+    return ser.allocation_out(a, type_icons=catalog.type_icons(db))
 
 
 # ---------------- 자동 배치 ----------------

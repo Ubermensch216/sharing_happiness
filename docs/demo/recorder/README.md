@@ -8,5 +8,5 @@
 
 사용 전 준비(경로는 파일 안의 절대경로를 환경에 맞게 고치세요):
 1. `npm i playwright-core`, 크롬 실행 파일 경로(`CHROME`), ffmpeg 실행 파일 경로(`ffpath.mjs`, 예: pip의 imageio-ffmpeg 바이너리).
-2. 데모 DB 만들기: 빈 DB에 `data/*.xlsx` 3종을 가져온 뒤 서버를 켜 AI 분석 큐가 끝날 때까지 기다리고(약 10분), DB를 `baked.db`로 저장.
+2. 데모 DB 만들기: 빈 DB에 `data/*.xlsx` 4종(또는 `load_demo_data.bat`)을 가져온 뒤 서버를 켜 AI 분석 큐가 끝날 때까지 기다리고(약 10분), DB를 `baked.db`로 저장.
 3. `node demo.mjs ./out.mp4`

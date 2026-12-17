@@ -4,7 +4,7 @@ import { api } from './api'
 import { thisMonth, useUi, type Page } from './store'
 import { useServerEvents } from './lib/sse'
 import { Toasts } from './components/Toasts'
-import { logout } from './features/auth/AuthGate'
+import { ROLE_LABEL, logout, useAuthUser } from './features/auth/AuthGate'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Icon, Bot, Leaf, Settings } from './components/icons'
 import type { AiStatus, Board, Branding } from './types'
@@ -44,6 +44,7 @@ function Confetti() {
 
 export default function App() {
   const ui = useUi()
+  const authUser = useAuthUser()
   useServerEvents()
   // 배분 월은 고르지 않고 늘 이번 달. 앱을 켜 둔 채 달이 바뀌면 다시 돌아올 때 맞춘다.
   useEffect(() => {
@@ -114,6 +115,11 @@ export default function App() {
             ))}
           </nav>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+            {authUser && (
+              <span className="chip text-xs" title={`로그인 계정: ${authUser.username} (${ROLE_LABEL[authUser.role]})`}>
+                {authUser.display_name} · {ROLE_LABEL[authUser.role]}
+              </span>
+            )}
             <button className="btn btn-sm" onClick={() => logout()} title="로그아웃하고 로그인 화면으로 돌아갑니다">로그아웃</button>
             <button className="btn btn-sm" title="AI 검토함" aria-label={reviewCount ? `AI 검토함, 검토할 항목 ${reviewCount}건` : 'AI 검토함'}
               aria-current={ui.page === 'review' ? 'page' : undefined} onClick={() => ui.set({ page: 'review' })}

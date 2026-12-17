@@ -35,7 +35,7 @@ $script:OllamaUrl   = 'https://ollama.com/download/OllamaSetup.exe'
 $script:OllamaApi   = if ($env:HAPPY_OLLAMA_URL) { $env:HAPPY_OLLAMA_URL.TrimEnd('/') } else { 'http://127.0.0.1:11434' }
 $script:LlmModel    = if ($env:HAPPY_LLM_MODEL) { $env:HAPPY_LLM_MODEL } else { 'gemma4:e2b' }
 $script:EmbedModel  = if ($env:HAPPY_EMBED_MODEL) { $env:HAPPY_EMBED_MODEL } else { 'bge-m3' }
-$script:RequiredImports = 'fastapi, uvicorn, sqlalchemy, openpyxl, httpx, multipart'
+$script:RequiredImports = 'fastapi, uvicorn, sqlalchemy, openpyxl, httpx, multipart, cryptography'
 
 # ------------------------------------------------------------------
 # 화면 출력

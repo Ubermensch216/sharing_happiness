@@ -8,7 +8,7 @@
 |---|---|---|
 | 운영 | 이 PC에서 `start.bat` 원클릭 실행, 필요 시 LAN 공유 | Windows 서비스(NSSM) 제외. `start.bat`(127.0.0.1 전용) / `start_lan.bat`(0.0.0.0) 두 개 제공 |
 | AI | **3단계 하이브리드**: ① 규칙(하드 제약·점수) → ② bge-m3 의미 유사도 → ③ gemma4:e2b 추론·사유 생성 | 기존 5.1~5.6과 동일 구조, 단계 명칭만 확정 |
-| 인증 | **로그인 없음** *(2026-12-13 공용 암호 로그인으로 변경, 7장 참고)* | `user` 테이블·역할(admin/staff/viewer) 제거. 감사로그 작성자는 접속 IP(`local` 포함). LAN 모드에서는 같은 망 누구나 개인정보 접근 가능 → LAN 실행 시 경고 표시. **화면 이름 마스킹은 요구에 따라 제거(항상 실명 표시)** |
+| 인증 | **로그인 없음** *(2026-12-13 공용 암호 → 2026-12-18 경량 RBAC `admin`/`staff`/`viewer`로 확장, 7·8장 참고)* | 초기 단일 공용 암호(7장)에서 다중 계정 RBAC(`auth_user`)로 확장(활성 계정 1명일 때는 암호만 입력 하위 호환). 감사로그 작성자는 로그인 아이디(`username@IP`). 주민등록번호는 DB에 AES-256-GCM 암호화 저장하고 화면 기본 마스킹(`mask_rrn=True`), 성명·연락처는 실명 표시. LAN 모드 실행 시 HTTP 주의 경고 표시 |
 
 ### 구현상 현실 조정 (근거 포함)
 
@@ -192,7 +192,7 @@
 | 12-18 | 목록 | 대상자 '배부 내역'(정렬 가능)·자원 '배부 현황'(상태 아이콘·수량·전달 막대), 내역 팝업에서 대상자·자원으로 이동 |
 | 12-18 | 헤더 | 자연어 명령창(`Ctrl+K`)과 헤더 월 선택 제거(배분은 늘 이번 달), '잠그기' → '로그아웃' |
 | 12-18 | 지원 상담 | 최근 수혜 이력 항목을 펼쳐 자원 정보 확인·자원 수정 창으로 이동 |
-| 12-18 | 업데이트 | **설정 → 업데이트**: GitHub 공개 저장소(`main`)를 로그인 없이 확인·적용, 바뀐 파일로 재실행/새로고침 필요 여부 판단, 적용 전 DB 백업·실패 시 되돌리기, 화면 변경 시 자동 재빌드. 서버 PC(127.0.0.1 접속)에서만 실행 가능 |
+| 12-18 | 업데이트 | **설정 → 시스템 → 프로그램 업데이트**: GitHub 공개 저장소(`main`)를 로그인 없이 확인·적용, 바뀐 파일로 재실행/새로고침 필요 여부 판단, 적용 전 DB 백업·실패 시 되돌리기, 화면 변경 시 자동 재빌드. 서버 PC(127.0.0.1 접속)에서만 실행 가능 |
 
 ### 7.2 업데이트 기능 설계 요점
 - 비교 기준은 `git` 커밋. 받을 때는 저장소 주소(`HAPPY_UPDATE_REPO`, 기본 공개 HTTPS)를 직접 지정하고 자격 증명 관리자를 꺼서, 로그인 창이나 PC에 남은 로그인 정보의 영향을 받지 않음.
@@ -202,6 +202,34 @@
 - 한계: 배포 ZIP 설치본(`.git` 없음)은 화면에서 업데이트할 수 없음.
 
 ### 7.3 검증
-- 백엔드 pytest **205개 통과**(실모델 `live` 2개 제외), 프런트엔드 Vitest **11개 통과** + `tsc --noEmit` 오류 0 + `vite build` 성공.
+- 백엔드 pytest **205개 통과**(실모델 `live` 2개 제외, 2026-12-18 당시), 프런트엔드 Vitest **11개 통과** + `tsc --noEmit` 오류 0 + `vite build` 성공.
 - 업데이트: 로컬 bare 저장소로 확인·적용·되돌리기·차단 조건 테스트, 실제 공개 저장소에 자격 증명 없이 확인 성공, 복사본 설치본에서 화면 변경(새로고침 안내)·서버 변경(재실행 안내 → 재실행 후 해제) 실사용 확인.
 - 매뉴얼용 스크린샷 7종(`docs/screenshots/`, 업데이트 화면 추가)을 테스트 데이터로 최신 화면에 맞춰 다시 찍음(1440×900, 헤드리스 Chrome).
+
+---
+
+## 8. P0 보안·정합성 정비 및 대상자 폼 UI/UX 개편 (2026-12-18)
+
+### 8.1 보안·프라이버시·RBAC 정비
+- **주민등록번호 DB 암호화 (`backend/app/db/crypto.py`, 스키마 v9)**: `Person.rrn` / `Person.head_rrn`에 `EncryptedRRN` `TypeDecorator`(AES-256-GCM, 랜덤 논스) 적용. 키는 `HAPPY_RRN_KEY` 또는 `var/.rrn.key`에 백업 폴더와 분리 보관. 정확 일치·중복 검사·가구주 매칭을 위해 결정적 HMAC-SHA256 인덱스(`rrn_hash`, `head_rrn_hash`)와 ORM 동기화 리스너를 도입하고, `migrations.py` v9 마이그레이션에서 기존 평문 주민번호를 자동 암호화.
+- **프라이버시 기본값 및 의존성**: `mask_rrn` 기본값을 `True`로 전환. `requirements.txt` 및 `scripts/common.ps1`에 `cryptography>=42.0` 추가(백엔드 런타임 패키지 7종).
+- **경량 RBAC (`services/auth.py`, `api/auth.py`, `api/deps.py`, `AuthGate.tsx`)**: `auth_user` 테이블 신설(`admin` · `staff` · `viewer`). 활성 계정이 1명일 때는 암호만으로 로그인하는 하위 호환을 유지하고, 2명 이상이면 아이디+암호로 전환. 마지막 활성 관리자 강등·비활성화·삭제 차단, `scrypt` 연산을 `_lock` 밖으로 분리해 로그인 직렬화 DoS 해소, `audit_log.actor`에 실제 로그인 계정 기록.
+- **운영 웹/입출력 보안**: `HAPPY_DEV=1`일 때만 Vite 개발 서버(`5173`) CORS/Origin 허용(`main.py`, `api/auth.py`), HTTPS 프록시(`X-Forwarded-Proto: https`) 시 쿠키 `Secure` 적용, `excel_export.py` 셀 수식 인젝션(`=`, `+`, `-`, `@`, 탭/개행) 무력화, `/api/ai/parse/resource-photo` 매직바이트 검증(`sniff_image`).
+
+### 8.2 정합성·AI 직렬화·동시성·성능 정비
+- **동적 카탈로그 Split-Brain 해소**: `catalog.ai_taxonomy()` · `type_icons()` · `type_of_category()`를 추가해 AI 스키마(`schemas.py`), 키워드 폴백(`fallback_rules.py`), 보강(`enrich.py`), 설명(`explain.py`), 직렬화(`serializers.py`), 검토 적용(`system.py`), 엑셀 가져오기(`excel_import.py`)가 모두 DB 기준 정보를 동적으로 참조하도록 통일. `Request`/`Resource`/`Allocation.type` 컬럼을 `String(8)`으로 확장.
+- **Ollama 단일 슬롯 직렬화 & 설명 캐시 무효화**: `ai/queue.py`의 `ollama_slot()` 락을 백그라운드 큐와 대화형 엔드포인트(`parse/*`, `map-headers`, `io/preview`)가 공유해 `OLLAMA_NUM_PARALLEL=1` 준수. `ExplanationCache.facts_hash`를 도입해 날짜·대기일수·수혜이력·요청 내용 변경 시 오래된 LLM 설명을 자동 무효화.
+- **원자적 일괄 확정 & 동시 커밋 경합 차단**: `allocation.py`에 SQLite 쓰기 락 선점(`_acquire_write_lock`)과 단일 트랜잭션 `batch_confirm()`(`POST /api/allocations/batch-confirm`) 구현, `IntakePage.tsx` 전환으로 다중 자원 확정 시 부분 확정 방지.
+- **최적화기·성능·설정·감사로그 보완**: `optimizer.solve_flow`에서 복합 요청(다중 `ai_needs`)이 한 배치에 2회 이상 배정되지 않도록 반복 재최적화, `GET /api/board` `with_vectors=False`, `GET /api/persons/{pid}/summary` 전용 `MatchContext.for_person()`, 누락 인덱스 6종(`request.ai_status/reviewed`, `resource.ai_status/reviewed`, `allocation.batch_id`, `audit_log(entity, entity_id)`), `backup_keep` DB 설정 실제 연동, `PATCH /api/resources/{rid}` 422 검증 및 `deliver`/`logout`/`PATCH` 감사로그 보완.
+- **의료급여 표준 정규화 (스키마 v10)**: `codes.py:normalize_medical_aid` · `MEDICAL_AID_TYPES = ["1종", "2종"]` 및 `roster.ts:normalizeMedicalAid`를 도입해 `'의료급여1종'` / `'의료급여 2종'` / `'1'` / `'해당없음'` 등을 표준 `'1종'` / `'2종'` / `''`으로 정규화하고, `excel_import.py` · `manage_common.py` · `catalog.py` 일관 적용 및 `migrations.py` v10 마이그레이션으로 기존 DB를 자동 정비.
+
+### 8.3 대상자 추가/수정 UI/UX 개편
+- **3개 섹션 통합 폼 (`frontend/src/components/PersonFields.tsx:PersonForm`)**: ① 기본 인적사항(연락처·거주지 통합) · ② 복지 자격/보호구분/장애(`.qual-pill` 복수 선택 토글 칩·의료급여 세그먼트·장애 정보) · ③ 가구·메모(소속 가구원이 있는 경우 가구원 조회 표시·가구 메모)로 재구성. `modal`(2열 균형 카드)과 `compact`(360px 사이드바용 1열+접이식 요약 카드) 두 레이아웃 제공.
+- **주민등록번호 단일 입력 및 엑셀 명부 연계 (`PersonFields.tsx`, `roster.ts:parseRrn`, `RegistryEditors.tsx`, `PersonSummaryCard.tsx`, `manage_persons.py`, `manage_common.py`)**: `대상자 추가/수정` 폼의 중복 `생년월일` 입력란을 제거하고 `주민등록번호` 단일 입력으로 통합해 입력 즉시 생년월일·만 나이·성별을 실시간 추출 표시하고, 수정 시 기존 `birth_date`를 전송하지 않아 주민번호 변경 시 서버에서 생년월일·성별을 재산출하며, `본인` 등록·수정 시 `head_rrn` 자동 연계로 엑셀 명부 업로드와 1:1 정합성을 유지(`지원 상담 → 신규 등록`의 간편 `BirthDateInput`은 유지). `보유자격 (명부 원문)` 입력칸은 `AutoGrowTextarea`로 긴 원문도 내용 길이에 맞춰 자동 줄바꿈·높이 확장 표시.
+- **기준 정보 동적 관리 확장 (`services/catalog.py`, `api/catalog.py`, `CatalogPanel.tsx`, `codes.py`, `roster.py`, `manage_common.py`, `excel_import.py`)**: `설정 → 기준 정보`에서 자원 유형·보호구분·행정동 외에 **복지 자격명(`수급자`·`차상위`)**, **장애유형**, **장애정도**를 추가·이름 변경·삭제할 수 있도록 확장하고 대상자 등록·수정·엑셀 명부 가져오기까지 동적 코드표로 일관 연동.
+- **소속 가구원 조회 및 가구주↔가구원 상호 전환 (`manage_persons.py`, `serializers.py`, `roster.ts:fetchPersonDetail`, `PersonFields.tsx`, `RegistryEditors.tsx`, `RegistryTables.tsx`, `RegistryPage.tsx`, `PersonSummaryCard.tsx`)**: 단건 상세 엔드포인트 `GET /api/persons/{pid}`(404 시 `/summary` 자동 폴백 지원) 및 확장된 `member_out`을 추가해 가구주의 `대상자 수정` 창(`3. 가구 · 메모`)과 `대상자` 목록 `가구원(관계)` 열·상담 브리핑 카드에서 소속 가구원의 인적·자격·장애·연락처 정보를 바로 조회하고, 클릭 한 번으로 가구원 상세 창 ↔ 가구주 상세 창을 상호 전환·수정할 수 있도록 구현.
+- **고정 헤더/푸터 모달 및 컨트롤 정돈 (`ui.tsx`, `index.css`, `RegistryEditors.tsx`, `PersonSummaryCard.tsx`, `PersonPanel.tsx`)**: `.modal-shell`/`.modal-head`/`.modal-body`/`.modal-foot` 도입으로 스크롤 시 제목·실시간 요약 배지·저장 버튼 고정, 모달 오픈 시 본문 첫 입력칸 자동 포커스, `BirthDateInput`의 `직접 선택` 접이식 드롭다운화, `PersonEditor` `saving` 중복 저장 가드.
+
+### 8.4 검증
+- 백엔드 pytest **222개 전체 통과**(신규 `tests/test_security_p0.py`, `test_catalog.py`, `test_household.py`, `test_roster.py`, `test_migration.py` 포함, 실모델 `live` 2개 제외).
+- 프런트엔드 Vitest **13개 통과** + `tsc --noEmit` 오류 0 + `vite build` 성공.

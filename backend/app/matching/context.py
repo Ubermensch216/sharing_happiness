@@ -138,6 +138,41 @@ class MatchContext:
                     ctx.res_vec[rid] = v
         return ctx
 
+    @classmethod
+    def for_person(cls, s: Session, person: Person, month: str | None = None,
+                   today: date | None = None, settings: dict | None = None) -> MatchContext:
+        """단건 대상자 요약용 경량 컨텍스트: 전체 테이블을 읽지 않고 해당 대상자의 이력·요청만 조회한다."""
+        today = today or config.today()
+        month = month or today.strftime("%Y-%m")
+        settings = settings or get_settings(s)
+        reqs = {}
+        if not is_dropped(person):
+            reqs = {r.id: r for r in s.scalars(
+                select(Request).where(Request.person_id == person.id, Request.status.in_(("open", "matched"))))}
+        ctx = cls(month=month, today=today, settings=settings, persons={person.id: person},
+                  requests=reqs, resources={}, donors={})
+        done_hist: dict[int, list] = defaultdict(list)
+        cutoff = date(today.year - 1, today.month, 1)
+        a12 = 0.0
+        c12 = 0
+        for a in s.scalars(select(Allocation).where(Allocation.person_id == person.id, Allocation.status.in_(ACTIVE))):
+            d = alloc_date(a)
+            ctx.month_count[(a.person_id, a.month)] = ctx.month_count.get((a.person_id, a.month), 0) + 1
+            if a.status in DONE:
+                done_hist[a.person_id].append((a.type, d, a.amount))
+            else:
+                k = (a.person_id, a.type)
+                ctx.draft_by_person_type[k] = ctx.draft_by_person_type.get(k, 0) + 1
+                if a.request_id:
+                    ctx.draft_by_request[a.request_id] = ctx.draft_by_request.get(a.request_id, 0) + 1
+            if d is None or d >= cutoff:
+                a12 += a.amount
+                c12 += 1
+        ctx.done_hist = done_hist
+        ctx.amount_12m = {person.id: a12} if a12 else {}
+        ctx.count_12m = {person.id: c12} if c12 else {}
+        return ctx
+
     # ---- 조회 헬퍼 ----
     def stock_left(self, resource_id: int) -> int:
         r = self.resources[resource_id]

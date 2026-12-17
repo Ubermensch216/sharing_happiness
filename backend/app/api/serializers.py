@@ -11,7 +11,7 @@ from ..matching import eligibility as el
 from ..matching.context import MatchContext
 from ..services.roster import is_member
 
-_CAT_CODE_RE = re.compile(r"\b([A-Z]{2}_[A-Z]+)\b")
+_CAT_CODE_RE = re.compile(r"\b([A-Z0-9]{2,8}_[A-Z0-9]+)\b")
 
 
 def humanize_review_reason(reason: str, cat_labels: dict[str, str] | None = None) -> str:
@@ -27,10 +27,15 @@ def d(v: date | None) -> str | None:
 
 
 def member_out(m: Person, show_rrn: Callable[[str], str]) -> dict:
-    """가구주 행 아래에 펼쳐 보이는 가구원 요약."""
-    return {"id": m.id, "name": m.name, "relation_to_head": m.relation_to_head or "", "gender": m.gender or "",
-            "birth_date": d(m.birth_date), "rrn_display": show_rrn(m.rrn), "qualification": m.qualification or "",
-            "roster_status": m.roster_status or ""}
+    """가구주 행 아래·상세 창에서 보여 주는 가구원 요약."""
+    return {
+        "id": m.id, "name": m.name, "relation_to_head": m.relation_to_head or "", "gender": m.gender or "",
+        "birth_date": d(m.birth_date), "rrn_display": show_rrn(m.rrn), "qualification": m.qualification or "",
+        "qualifications": list(m.qualifications or []), "qualification_class": m.qualification_class or "",
+        "protection_class": m.protection_class, "medical_aid": m.medical_aid or "",
+        "disability_type": m.disability_type or "", "disability_grade": m.disability_grade or "",
+        "mobile": m.mobile or "", "phone": m.phone or "", "roster_status": m.roster_status or "",
+    }
 
 
 def person_out(p: Person, show_rrn: Callable[[str], str]) -> dict:
@@ -53,17 +58,19 @@ def person_out(p: Person, show_rrn: Callable[[str], str]) -> dict:
     }
 
 
-def request_out(r: Request, p: Person, today: date | None = None, draft_ids: list[int] | None = None) -> dict:
+def request_out(r: Request, p: Person, today: date | None = None, draft_ids: list[int] | None = None,
+                cat_labels: dict[str, str] | None = None, type_icons: dict[str, str] | None = None) -> dict:
     today = today or config.today()
     wait = max(0, (today - r.requested_at).days) if r.requested_at else 0
+    icons = type_icons or TYPE_ICONS
     return {
         "id": r.id, "person_id": p.id, "name": p.name, "gender": p.gender or "",
-        "protection_class": p.protection_class, "district": p.district, "type": r.type, "type_icon": TYPE_ICONS.get(r.type, ""),
+        "protection_class": p.protection_class, "district": p.district, "type": r.type, "type_icon": icons.get(r.type, ""),
         "qualifications": list(p.qualifications or []), "qualification_class": p.qualification_class or "",
         "category": r.category, "detail": r.detail, "requested_at": d(r.requested_at), "month": r.month,
         "wait_days": wait, "status": r.status, "ai_status": r.ai_status, "ai_needs": r.ai_needs or [],
         "ai_urgency": r.ai_urgency, "ai_tags": r.ai_tags or [], "ai_summary": r.ai_summary,
-        "ai_confidence": r.ai_confidence, "review_reason": humanize_review_reason(r.review_reason), "reviewed": r.reviewed,
+        "ai_confidence": r.ai_confidence, "review_reason": humanize_review_reason(r.review_reason, cat_labels), "reviewed": r.reviewed,
         "draft_ids": draft_ids or [], "member_id": r.member_id,
     }
 
@@ -74,12 +81,14 @@ def donor_out(dn: Donor | None) -> dict | None:
     return {"id": dn.id, "name": dn.name, "district": dn.district, "phone": dn.phone, "addr": dn.addr}
 
 
-def resource_out(r: Resource, ctx: MatchContext | None = None, cat_labels: dict[str, str] | None = None) -> dict:
+def resource_out(r: Resource, ctx: MatchContext | None = None, cat_labels: dict[str, str] | None = None,
+                 type_icons: dict[str, str] | None = None) -> dict:
     labels = cat_labels or CATEGORY_LABELS
+    icons = type_icons or TYPE_ICONS
     drafted = ctx.draft_qty_by_resource.get(r.id, 0) if ctx else 0
     days = el.expiry_days(ctx, r) if ctx else ((r.expires_at - config.today()).days if r.expires_at else None)
     return {
-        "id": r.id, "type": r.type, "type_icon": TYPE_ICONS.get(r.type, ""), "category": r.category,
+        "id": r.id, "type": r.type, "type_icon": icons.get(r.type, ""), "category": r.category,
         "category_label": labels.get(r.category, r.category), "description": r.description,
         "color": r.color or "", "donor": donor_out(r.donor), "unit_price": r.unit_price, "qty_total": r.qty_total,
         "qty_allocated": r.qty_allocated, "qty_drafted": drafted, "qty_remaining": r.qty_remaining,
@@ -100,13 +109,14 @@ def alloc_date(a: Allocation) -> str | None:
     return a.month or None
 
 
-def allocation_out(a: Allocation, person: Person | None = None) -> dict:
+def allocation_out(a: Allocation, person: Person | None = None, type_icons: dict[str, str] | None = None) -> dict:
     p = person or a.person
+    icons = type_icons or TYPE_ICONS
     return {
         "id": a.id, "resource_id": a.resource_id, "request_id": a.request_id, "person_id": a.person_id,
         "person_name": p.name if p else "", "gender": (p.gender or "") if p else "",
         "district": p.district if p else "", "protection_class": p.protection_class if p else "",
-        "type": a.type, "type_icon": TYPE_ICONS.get(a.type, ""), "category": a.category,
+        "type": a.type, "type_icon": icons.get(a.type, ""), "category": a.category,
         "description": a.description, "donor_name": a.donor_name,
         "qty": a.qty, "unit_price": a.unit_price, "amount": a.amount, "status": a.status, "source": a.source,
         "score": a.score, "chips": (a.score_breakdown or {}).get("chips", []), "reason_text": a.reason_text,

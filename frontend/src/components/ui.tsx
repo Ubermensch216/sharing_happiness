@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PROTECTION_STYLE, RESOURCE_COLORS, colorVar } from '../design/tokens'
 import { useTypeMeta } from '../lib/useCodes'
-import { Icon, TypeIcon, X, Check, Minus, Plus, type LucideIcon } from './icons'
+import { Icon, TypeIcon, X, Check, Minus, Plus, ChevronDown, ChevronUp, type LucideIcon } from './icons'
 import type { ResourceCardData, TypeCode } from '../types'
 
 export function TypeChip({ type, label }: { type: TypeCode; label?: string }) {
@@ -71,36 +71,53 @@ export function GenderInput({ value, onChange, disabled }: { value: string; onCh
   )
 }
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | 'xl' }) {
+export function Modal({ title, subtitle, footer, onClose, children, wide }: {
+  title: string; subtitle?: ReactNode; footer?: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean | 'xl'
+}) {
   const ref = useRef<HTMLDivElement>(null)
   // onClose 가 매 렌더마다 새 함수여도 포커스가 첫 입력칸으로 되돌아가지 않도록 ref 로 들고 있는다
   const closeRef = useRef(onClose); closeRef.current = onClose
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
-    ref.current?.querySelector<HTMLElement>('textarea,input,select,button')?.focus()
+    const body = ref.current?.querySelector('.modal-body') ?? ref.current
+    const target = body?.querySelector<HTMLElement>('input,textarea,select') ?? ref.current?.querySelector<HTMLElement>('button')
+    target?.focus()
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current() }
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('keydown', onKey); prev?.focus() }
   }, [])
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={`card w-full ${wide === 'xl' ? 'max-w-5xl' : wide ? 'max-w-3xl' : 'max-w-lg'} max-h-[90vh] overflow-auto p-5`}>
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <h2 className="text-lg font-bold">{title}</h2>
-          <button className="btn btn-sm" onClick={onClose} aria-label="닫기"><Icon as={X} size={16} /></button>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
+        className={`card modal-shell w-full ${wide === 'xl' ? 'max-w-5xl' : wide ? 'max-w-3xl' : 'max-w-lg'}`}>
+        <div className="modal-head flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-bold leading-snug">{title}</h2>
+            {subtitle && <div className="mt-1">{subtitle}</div>}
+          </div>
+          <button type="button" className="btn btn-sm !min-h-8 !w-8 shrink-0 !p-0" onClick={onClose} aria-label="닫기"><Icon as={X} size={16} /></button>
         </div>
-        {children}
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>
   )
 }
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({ label, children, hint, required, badge }: {
+  label: string; children: ReactNode; hint?: string; required?: boolean; badge?: ReactNode
+}) {
   return (
     <label className="block">
-      <span className="mb-1 block text-sm font-semibold">{label}</span>
+      <span className="mb-1 flex items-center justify-between gap-2">
+        <span className="field-label">
+          {label}
+          {required && <span className="ml-0.5 font-bold" style={{ color: 'var(--accent)' }} aria-hidden="true">*</span>}
+        </span>
+        {badge}
+      </span>
       {children}
-      {hint && <span className="mt-1 block text-xs" style={{ color: 'var(--muted)' }}>{hint}</span>}
+      {hint && <span className="mt-1 block text-xs leading-snug" style={{ color: 'var(--muted)' }}>{hint}</span>}
     </label>
   )
 }
@@ -211,10 +228,11 @@ function parseBirthDigits(raw: string, allowSixDigit: boolean): { iso?: string; 
   return { iso }
 }
 
-/** 생년월일 입력: 8자리/6자리 빠른 숫자 입력 + 년·월·일 드롭다운 + 만 나이 실시간 표시 */
+/** 생년월일 입력: 8자리/6자리 빠른 숫자 입력 + 접이식 년·월·일 선택 + 만 나이 실시간 표시 */
 export function BirthDateInput({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const [text, setText] = useState(value)
   const [err, setErr] = useState('')
+  const [showPicker, setShowPicker] = useState(false)
   const [selY, setSelY] = useState(() => value ? value.slice(0, 4) : '')
   const [selM, setSelM] = useState(() => value ? String(Number(value.slice(5, 7))) : '')
   const [selD, setSelD] = useState(() => value ? String(Number(value.slice(8, 10))) : '')
@@ -262,9 +280,9 @@ export function BirthDateInput({ value, onChange, disabled }: { value: string; o
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-2">
-        <input className="input num !min-h-10 flex-1" inputMode="numeric" disabled={disabled}
-          placeholder="예: 19520315 또는 520315" aria-label="생년월일 빠른 입력"
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input className="input num !min-h-10 min-w-[9.5rem] flex-1" inputMode="numeric" disabled={disabled}
+          placeholder="19520315 또는 520315" aria-label="생년월일 빠른 입력"
           value={text}
           onChange={e => {
             const v = e.target.value
@@ -281,6 +299,10 @@ export function BirthDateInput({ value, onChange, disabled }: { value: string; o
           <button type="button" className="btn btn-sm !px-2" aria-label="생년월일 지우기" title="지우기"
             onClick={() => { setText(''); setErr(''); setSelY(''); setSelM(''); setSelD(''); onChange('') }}><Icon as={X} size={14} /></button>
         )}
+        <button type="button" className="btn btn-sm shrink-0 text-xs" aria-expanded={showPicker} disabled={disabled}
+          onClick={() => setShowPicker(s => !s)}>
+          직접 선택<Icon as={showPicker ? ChevronUp : ChevronDown} size={13} />
+        </button>
       </div>
       {sixPreview && !disabled && (
         <button type="button" className="chip cursor-pointer" style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
@@ -288,20 +310,22 @@ export function BirthDateInput({ value, onChange, disabled }: { value: string; o
           {sixPreview} 로 적용하기
         </button>
       )}
-      <div className="grid grid-cols-3 gap-1.5">
-        <select className="input !min-h-9 text-sm" aria-label="출생년도" disabled={disabled} value={selY} onChange={e => pickPart(e.target.value, selM, selD)}>
-          <option value="">년</option>
-          {years.map(y => <option key={y} value={String(y)}>{y}년</option>)}
-        </select>
-        <select className="input !min-h-9 text-sm" aria-label="출생월" disabled={disabled} value={selM} onChange={e => pickPart(selY, e.target.value, selD)}>
-          <option value="">월</option>
-          {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={String(m)}>{m}월</option>)}
-        </select>
-        <select className="input !min-h-9 text-sm" aria-label="출생일" disabled={disabled} value={selD} onChange={e => pickPart(selY, selM, e.target.value)}>
-          <option value="">일</option>
-          {Array.from({ length: maxDay }, (_, i) => i + 1).map(d => <option key={d} value={String(d)}>{d}일</option>)}
-        </select>
-      </div>
+      {showPicker && (
+        <div className="grid grid-cols-3 gap-1.5">
+          <select className="input !min-h-9 text-sm" aria-label="출생년도" disabled={disabled} value={selY} onChange={e => pickPart(e.target.value, selM, selD)}>
+            <option value="">년</option>
+            {years.map(y => <option key={y} value={String(y)}>{y}년</option>)}
+          </select>
+          <select className="input !min-h-9 text-sm" aria-label="출생월" disabled={disabled} value={selM} onChange={e => pickPart(selY, e.target.value, selD)}>
+            <option value="">월</option>
+            {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={String(m)}>{m}월</option>)}
+          </select>
+          <select className="input !min-h-9 text-sm" aria-label="출생일" disabled={disabled} value={selD} onChange={e => pickPart(selY, selM, e.target.value)}>
+            <option value="">일</option>
+            {Array.from({ length: maxDay }, (_, i) => i + 1).map(d => <option key={d} value={String(d)}>{d}일</option>)}
+          </select>
+        </div>
+      )}
       {err && <p className="text-xs font-semibold" style={{ color: 'var(--warn)' }}>{err}</p>}
     </div>
   )

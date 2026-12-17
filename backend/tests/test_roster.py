@@ -12,8 +12,9 @@ from sqlalchemy.orm import sessionmaker
 
 from app.codes import (
     canonical_qualifications, classify_qualifications, mask_rrn, normalize_disability_grade, normalize_disability_type,
-    normalize_rrn, qualification_class, split_qualifications,
+    normalize_medical_aid, normalize_rrn, qualification_class, split_qualifications,
 )
+from app.db.crypto import rrn_hash
 from app.db.models import AuditLog, Person
 from app.db.session import init_db, make_engine
 from app.io.excel_import import detect_kind, import_file, preview_file
@@ -59,6 +60,10 @@ def test_code_helpers():
     assert normalize_disability_type("지체") == "지체장애" and normalize_disability_type("장루요루") == "장루·요루장애"
     assert normalize_disability_grade("심한") == "심한장애" and normalize_disability_grade("심하지않은장애") == "심하지 않은 장애"
     assert normalize_disability_grade("2급") == "심한장애" and normalize_disability_grade("5급") == "심하지 않은 장애"
+    assert normalize_medical_aid("1종") == "1종" and normalize_medical_aid("의료급여1종") == "1종"
+    assert normalize_medical_aid("의료급여 2종") == "2종" and normalize_medical_aid("기초의료급여2종") == "2종"
+    assert normalize_medical_aid(1) == "1종" and normalize_medical_aid(2.0) == "2종"
+    assert normalize_medical_aid("해당없음") == "" and normalize_medical_aid("특례") == "특례"
 
 
 def test_detect_kind_roster_vs_others():
@@ -146,7 +151,7 @@ def test_roster_import_adds_people_and_ignores_extra_columns(session):
     assert (out["added"], out["updated"], out["unchanged"], out["skipped"]) == (3, 0, 0, 0)
     assert out["ignored_headers"] == EXTRA and out["unmapped_headers"] == []
 
-    kim = session.query(Person).filter_by(rrn="540315-1042817").one()
+    kim = session.query(Person).filter_by(rrn_hash=rrn_hash("540315-1042817")).one()
     assert (kim.name, kim.district, kim.qualification, kim.household_size) == ("김가장", "가동", "기초생계급여", 2)
     assert (kim.head_name, kim.head_rrn, kim.relation_to_head) == ("김가장", "540315-1042817", "본인")
     assert (kim.address, kim.medical_aid, kim.phone, kim.mobile) == ("서울시 가동 1-1", "1종", "02-111-1111", "010-1111-1111")
@@ -164,7 +169,7 @@ def test_roster_import_adds_people_and_ignores_extra_columns(session):
 def test_roster_reimport_updates_existing_and_adds_new(session):
     import_file(session, xlsx([KIM, KIM_WIFE]))
     session.commit()
-    kim_id = session.query(Person).filter_by(rrn="540315-1042817").one().id
+    kim_id = session.query(Person).filter_by(rrn_hash=rrn_hash("540315-1042817")).one().id
 
     kim2 = list(KIM)
     kim2[2] = 1                       # 가구원수 변경
@@ -285,21 +290,21 @@ def test_api_upload_preview_and_masking(client):
         assert "1042817" not in logs
 
 
-def test_api_shows_full_rrn_until_masking_is_turned_on(client):
-    assert client.get("/api/settings").json()["mask_rrn"] is False      # 기본은 원문 표시
+def test_api_masks_rrn_by_default_and_allows_toggle(client):
+    assert client.get("/api/settings").json()["mask_rrn"] is True       # 기본은 뒷자리 마스킹(개인정보 보호)
     pv = post_xlsx(client, "/api/io/preview", xlsx([KIM])).json()
-    assert pv["diff"]["added_list"][0]["rrn_display"] == "540315-1042817"
+    assert pv["diff"]["added_list"][0]["rrn_display"] == "540315-1******"
     assert post_xlsx(client, "/api/io/import", xlsx([KIM])).status_code == 200
 
     kim = client.get("/api/persons").json()["items"][0]
-    assert kim["rrn_display"] == "540315-1042817" and kim["head_rrn_display"] == "540315-1042817"
-    assert client.get(f"/api/persons/{kim['id']}/summary").json()["person"]["rrn_display"] == "540315-1042817"
+    assert kim["rrn_display"] == "540315-1******" and kim["head_rrn_display"] == "540315-1******"
+    assert client.get(f"/api/persons/{kim['id']}/summary").json()["person"]["rrn_display"] == "540315-1******"
 
     assert client.put("/api/settings", json={"mask_rrn": "false"}).status_code == 422
+    assert client.put("/api/settings", json={"mask_rrn": False}).json()["mask_rrn"] is False
+    assert client.get("/api/persons").json()["items"][0]["rrn_display"] == "540315-1042817"
     assert client.put("/api/settings", json={"mask_rrn": True}).json()["mask_rrn"] is True
     assert client.get("/api/persons").json()["items"][0]["rrn_display"] == "540315-1******"
-    client.put("/api/settings", json={"mask_rrn": False})
-    assert client.get("/api/persons").json()["items"][0]["rrn_display"] == "540315-1042817"
     with client.sf() as db:                                              # 감사 로그는 설정과 무관하게 가림
         logs = json.dumps([[a.before, a.after] for a in db.query(AuditLog)], ensure_ascii=False)
         assert "1042817" not in logs
@@ -330,12 +335,59 @@ def test_api_create_update_validates_codes_and_rrn(client):
     assert (none["qualifications"], none["qualification_class"]) == ([], "")
     assert client.patch(f"/api/persons/{p['id']}", json={"disability_grade": "중간"}).status_code == 422
 
-    u = client.patch(f"/api/persons/{p['id']}", json={"disability_type": "청각", "mobile": "010-0000-0000", "address": "나동"})
+    u = client.patch(f"/api/persons/{p['id']}", json={"disability_type": "청각", "medical_aid": "의료급여2종", "mobile": "010-0000-0000", "address": "나동"})
     assert u.status_code == 200, u.text
-    assert u.json()["disability_type"] == "청각장애" and u.json()["mobile"] == "010-0000-0000"
+    assert u.json()["disability_type"] == "청각장애" and u.json()["medical_aid"] == "2종" and u.json()["mobile"] == "010-0000-0000"
+    assert client.patch(f"/api/persons/{p['id']}", json={"medical_aid": "3종"}).status_code == 422
     codes = client.get("/api/codes").json()
     assert codes["qualifications"]["수급자"][0] == "기초생계급여" and len(codes["disability_types"]) == 15
     assert codes["disability_grades"] == ["심한장애", "심하지 않은 장애"]
+    assert codes["medical_aid_types"] == ["1종", "2종"]
     with client.sf() as db:
         logs = json.dumps([[a.before, a.after] for a in db.query(AuditLog)], ensure_ascii=False)
         assert "2345678" not in logs and "010-0000-0000" not in logs
+
+
+def test_roster_import_normalizes_medical_aid_variants(session):
+    r1 = list(KIM)
+    r1[9] = "의료급여1종"
+    r2 = list(KIM_WIFE)
+    r2[9] = "의료급여 2종"
+    r3 = list(PARK)
+    r3[9] = "해당없음"
+    import_file(session, xlsx([r1, r2, r3]))
+    session.commit()
+    got = {p.name: p.medical_aid for p in session.query(Person)}
+    assert got == {"김가장": "1종", "이부인": "2종", "박엄마": ""}
+
+
+def test_api_rrn_only_registration_links_with_excel_and_updates_birth_gender(client):
+    # 대상자 추가(성명 + 주민번호 + 본인): 생년월일/성별/가구주 주민번호가 자동 산출된다
+    r = client.post("/api/persons", json={
+        "name": "김가장", "rrn": "540315-1042817",
+        "head_name": "김가장", "relation_to_head": "본인",
+        "district": "가동", "protection_class": "일반",
+    })
+    assert r.status_code == 201, r.text
+    created = r.json()
+    assert created["birth_date"] == "1954-03-15"
+    assert created["birth_year"] == 1954
+    assert created["gender"] == "남"
+    assert created["head_rrn_display"] == "540315-1******"
+
+    # 이후 동일 주민번호 엑셀 명부 업로드 시 중복 생성 없이 기존 대상자에 1:1 병합된다
+    imp = post_xlsx(client, "/api/io/import", xlsx([KIM]))
+    assert imp.status_code == 200, imp.text
+    ij = imp.json()
+    assert ij["added"] == 0 and ij["updated"] == 1
+
+    # 주민번호만 수정하고 birth_date를 보내지 않으며 기존 gender('남')를 그대로 보내도 새 주민번호 기준으로 갱신된다
+    upd = client.patch(f"/api/persons/{created['id']}", json={
+        "name": "김가장", "gender": "남", "rrn": "020405-4123456",
+    })
+    assert upd.status_code == 200, upd.text
+    uj = upd.json()
+    assert uj["birth_date"] == "2002-04-05"
+    assert uj["birth_year"] == 2002
+    assert uj["gender"] == "여"
+    assert uj["rrn_display"] == "020405-4******"

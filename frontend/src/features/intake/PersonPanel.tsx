@@ -132,7 +132,7 @@ export function PersonPanel({
         </div>
       ) : (
         <div className="space-y-3">
-          <Field label="이름 *" hint="같은 이름의 기존 대상자가 있으면 아래에 표시됩니다 (동명이인은 자동 병합되지 않습니다)">
+          <Field label="성명" required hint="같은 이름의 기존 대상자가 있으면 아래에 표시됩니다 (동명이인은 자동 병합되지 않습니다)">
             <input className="input" value={newPerson.name} onChange={e => onChangeNewPerson({ name: e.target.value })} placeholder="예: 김복순" />
           </Field>
           {sameNameList.data && sameNameList.data.items.length > 0 && (
@@ -153,7 +153,7 @@ export function PersonPanel({
               </ul>
             </div>
           )}
-          <Field label="성별 (선택)"><GenderInput value={newPerson.gender} onChange={gender => onChangeNewPerson({ gender })} /></Field>
+          <Field label="성별"><GenderInput value={newPerson.gender} onChange={gender => onChangeNewPerson({ gender })} /></Field>
           <div className="grid grid-cols-2 gap-2">
             <Field label="보호구분">
               <select className="input" value={newPerson.protection_class} onChange={e => onChangeNewPerson({ protection_class: e.target.value })}>
@@ -162,9 +162,9 @@ export function PersonPanel({
             </Field>
             <Field label="행정동"><DistrictSelect value={newPerson.district} districts={districts} onChange={district => onChangeNewPerson({ district })} /></Field>
           </div>
-          <Field label="생년월일 (선택)"><BirthDateInput value={newPerson.birth_date} onChange={birth_date => onChangeNewPerson({ birth_date })} /></Field>
+          <Field label="생년월일"><BirthDateInput value={newPerson.birth_date} onChange={birth_date => onChangeNewPerson({ birth_date })} /></Field>
           <details className="rounded-xl px-3 py-2" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
-            <summary className="cursor-pointer text-xs font-semibold" style={{ color: 'var(--muted)' }}>연락처 · 가구 메모 추가 입력 (선택)</summary>
+            <summary className="cursor-pointer text-xs font-semibold" style={{ color: 'var(--muted)' }}>연락처 · 가구 메모 추가 입력</summary>
             <div className="mt-2.5 space-y-2.5">
               <Field label="연락처"><input className="input !min-h-9 text-sm" value={newPerson.phone} onChange={e => onChangeNewPerson({ phone: e.target.value })} placeholder="예: 010-1234-5678" /></Field>
               <Field label="가구 메모"><textarea className="input text-sm" rows={2} value={newPerson.household_note} onChange={e => onChangeNewPerson({ household_note: e.target.value })} placeholder="예: 독거, 거동 불편, 보호자 연락처 등" /></Field>

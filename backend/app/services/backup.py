@@ -11,6 +11,23 @@ from .. import config
 _last = 0.0
 
 
+def _configured_keep(db_path: Path) -> int:
+    """DB 설정(backup_keep)을 우선 사용하고, 없거나 읽지 못하면 config.BACKUP_KEEP."""
+    try:
+        con = sqlite3.connect(str(db_path))
+        try:
+            row = con.execute("SELECT value FROM setting WHERE key='backup_keep'").fetchone()
+            if row and row[0] is not None:
+                val = int(str(row[0]).strip('"'))
+                if val >= 1:
+                    return val
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001
+        pass
+    return config.BACKUP_KEEP
+
+
 def make_backup(db_path: Path | None = None, reason: str = "auto", keep: int | None = None,
                 min_interval: float = 0.0, backup_dir: Path | None = None) -> Path | None:
     """백업 파일 경로를 반환. DB 가 없거나 간격 미충족이면 None."""
@@ -34,7 +51,8 @@ def make_backup(db_path: Path | None = None, reason: str = "auto", keep: int | N
     finally:
         src.close()
     _last = now
-    prune(backup_dir, keep or config.BACKUP_KEEP)
+    effective_keep = keep if keep is not None else _configured_keep(db_path)
+    prune(backup_dir, effective_keep)
     return dest
 
 

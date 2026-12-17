@@ -148,3 +148,31 @@ def test_full_test_data_with_roster_attributes_member_records_to_heads(session):
     assert all(by_id[r.member_id].head_rrn == by_id[r.person_id].rrn for r in from_members)
     allocs = list(session.scalars(select(Allocation)))
     assert len(allocs) == 80 and all(not roster_svc.is_member(by_id[a.person_id]) for a in allocs)
+
+
+def test_person_detail_returns_members_and_head(client):
+    assert up(client, xlsx([KIM, KIM_WIFE, PARK])).status_code == 200
+    ids = ids_by_name(client)
+    head_id, wife_id = ids["김가장"], ids["이부인"]
+
+    # 가구주 단건 상세 조회 → 소속 가구원 목록 포함(자격·장애·연락처·마스킹 주민번호 포함), head는 None
+    h = client.get(f"/api/persons/{head_id}")
+    assert h.status_code == 200, h.text
+    hj = h.json()
+    assert hj["is_member"] is False and hj["head"] is None
+    assert len(hj["members"]) == 1
+    m = hj["members"][0]
+    assert m["id"] == wife_id and m["name"] == "이부인" and m["relation_to_head"] == "배우자"
+    assert m["rrn_display"] == "560101-2******"
+    assert m["qualification"] == "기초생계급여"
+
+    # 가구원 단건 상세 조회 → is_member=True, members=[], head에 가구주 요약 포함
+    w = client.get(f"/api/persons/{wife_id}")
+    assert w.status_code == 200, w.text
+    wj = w.json()
+    assert wj["is_member"] is True and wj["members"] == []
+    assert wj["head"]["id"] == head_id and wj["head"]["name"] == "김가장"
+    assert wj["head"]["rrn_display"] == "540315-1******"
+
+    # 존재하지 않는 ID는 404
+    assert client.get("/api/persons/999999").status_code == 404

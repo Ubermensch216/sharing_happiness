@@ -7,8 +7,8 @@ import { ALLOCATION_STATUS_LABEL } from '../../design/tokens'
 import { useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
 import type { PersonSummary } from '../../types'
-import { PersonFields, RosterFields, type PersonFormValues } from '../../components/PersonFields'
-import { protectionForQualification, rosterBody, rosterFormFrom, type RosterFormValues } from '../../lib/roster'
+import { PersonForm, type PersonFormValues } from '../../components/PersonFields'
+import { householdFromSummary, protectionForQualification, rosterBody, rosterFormFrom, type RosterFormValues } from '../../lib/roster'
 import { ProtChip, QualChips, TypeChip, calcAge } from '../../components/ui'
 import { Check, ChevronDown, ChevronRight, Clock, History, Icon, Pencil, Phone, TriangleAlert, UserCheck, X } from '../../components/icons'
 
@@ -67,7 +67,7 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
     try {
       await api.patch(`/api/persons/${personId}`, {
         name: editForm.name.trim(), gender: editForm.gender, protection_class: editForm.protection_class,
-        district: editForm.district.trim(), birth_date: editForm.birth_date || null,
+        district: editForm.district.trim(),
         phone: editForm.phone.trim(), household_note: editForm.household_note.trim(),
         ...rosterBody(rosterForm),
       })
@@ -131,25 +131,25 @@ export function PersonSummaryCard({ personId, summary, loading, activeRequestId,
               </p>
             )}
 
-            {editing && (
-              <div className="space-y-2 rounded-xl p-3" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-                <PersonFields value={editForm} onChange={patch => setEditForm(s => ({ ...s, ...patch }))}
-                  protectionClasses={protectionClasses} districts={codes?.districts ?? []} />
-                <details className="rounded-lg px-2 py-1.5" style={{ border: '1px solid var(--line)' }}>
-                  <summary className="cursor-pointer text-sm font-semibold">자격·가구·장애 정보</summary>
-                  <div className="mt-2">
-                    <RosterFields value={rosterForm} onChange={onRoster} codes={codes}
-                      hasRrn={summary.person.has_rrn} hasHeadRrn={!!summary.person.head_rrn_display} />
+            {editing && summary && (() => {
+              const { members: hhMembers, head: hhHead } = householdFromSummary(summary)
+              return (
+                <div className="space-y-3 rounded-xl p-3" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+                  <PersonForm layout="compact" value={editForm} roster={rosterForm}
+                    onChange={patch => setEditForm(s => ({ ...s, ...patch }))} onRosterChange={onRoster}
+                    codes={codes} protectionClasses={protectionClasses}
+                    hasRrn={summary.person.has_rrn}
+                    members={hhMembers} head={hhHead} isMember={summary.person.is_member}
+                    disabled={savingEdit} />
+                  <div className="flex justify-end gap-1.5">
+                    <button type="button" className="btn btn-sm" disabled={savingEdit} onClick={() => setEditing(false)}>취소</button>
+                    <button type="button" className="btn btn-sm btn-primary" disabled={savingEdit || !editForm.name.trim()} onClick={saveInlineEdit}>
+                      {savingEdit ? '저장 중…' : '정보 저장'}
+                    </button>
                   </div>
-                </details>
-                <div className="flex justify-end gap-1.5">
-                  <button type="button" className="btn btn-sm" onClick={() => setEditing(false)}>취소</button>
-                  <button type="button" className="btn btn-sm btn-primary" disabled={savingEdit || !editForm.name.trim()} onClick={saveInlineEdit}>
-                    {savingEdit ? '저장 중…' : '정보 저장'}
-                  </button>
                 </div>
-              </div>
-            )}
+              )
+            })()}
 
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-lg px-2 py-1.5" style={{ background: 'var(--surface)' }}>
@@ -298,15 +298,30 @@ function RosterInfo({ summary }: { summary: PersonSummary }) {
         {shown.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="font-semibold" style={{ color: 'var(--muted)' }}>{k}</dt>
-            <dd>{v}</dd>
+            <dd className="min-w-0 break-words" style={{ overflowWrap: 'anywhere' }}>{v}</dd>
           </div>
         ))}
       </dl>
       {members.length > 0 && (
-        <p className="mt-1.5">
-          <b>같은 가구:</b>{' '}
-          {members.map(m => `${m.name}${m.relation_to_head ? `(${m.relation_to_head})` : ''}`).join(', ')}
-        </p>
+        <div className="mt-2 space-y-1 border-t pt-1.5" style={{ borderColor: 'var(--line)' }}>
+          <div className="font-semibold" style={{ color: 'var(--muted)' }}>같은 가구 ({members.length}명)</div>
+          <ul className="space-y-0.5">
+            {members.map(m => {
+              const age = calcAge(m.birth_date)
+              const extra = [
+                m.birth_date ? `${m.birth_date}${age !== null ? ` · 만 ${age}세` : ''}` : '',
+                m.qualification,
+                m.disability_type ? `${m.disability_type}${m.disability_grade ? `(${m.disability_grade})` : ''}` : '',
+              ].filter(Boolean).join(' · ')
+              return (
+                <li key={m.id}>
+                  <b>{m.name}</b>{m.relation_to_head && <span style={{ color: 'var(--muted)' }}>({m.relation_to_head})</span>}
+                  {extra && <span style={{ color: 'var(--muted)' }}> — {extra}</span>}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
     </div>
   )

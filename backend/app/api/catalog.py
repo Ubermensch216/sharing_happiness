@@ -15,6 +15,9 @@ def _all(db: Session) -> dict:
         "districts": catalog.district_list(db),
         "protection_classes": catalog.protection_list(db),
         "types": catalog.type_list(db),
+        "qualifications": catalog.qualification_list(db),
+        "disability_types": catalog.disability_type_list(db),
+        "disability_grades": catalog.disability_grade_list(db),
     }
 
 
@@ -106,3 +109,59 @@ def category_update(type_code: str, cat_code: str, body: dict, request: HttpRequ
 def category_delete(type_code: str, cat_code: str, request: HttpRequest, db: Session = Depends(get_db)):
     return _run(db, request, "catalog.category.delete", "category",
                 lambda: catalog.category_delete(db, type_code, cat_code), type_code=type_code, cat_code=cat_code)
+
+
+# ---- 복지 자격명 (수급자·차상위) ----
+@router.post("/qualifications/{group}", status_code=201)
+def qualification_add(group: str, body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.qualification.add", "qualification",
+                lambda: catalog.qualification_add(db, group, body.get("name")), group=group, name=body.get("name"))
+
+
+@router.patch("/qualifications/{group}/{name}")
+def qualification_rename(group: str, name: str, body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.qualification.rename", "qualification",
+                lambda: catalog.qualification_rename(db, group, name, body.get("name")), group=group, old=name, new=body.get("name"))
+
+
+@router.delete("/qualifications/{group}/{name}")
+def qualification_delete(group: str, name: str, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.qualification.delete", "qualification",
+                lambda: catalog.qualification_delete(db, group, name), group=group, name=name)
+
+
+# ---- 장애유형 & 장애정도 ----
+@router.post("/disability-types", status_code=201)
+def disability_type_add(body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.disability_type.add", "disability_type",
+                lambda: catalog.disability_type_add(db, body.get("name")), name=body.get("name"))
+
+
+@router.patch("/disability-types/{name}")
+def disability_type_rename(name: str, body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.disability_type.rename", "disability_type",
+                lambda: catalog.disability_type_rename(db, name, body.get("name")), old=name, new=body.get("name"))
+
+
+@router.delete("/disability-types/{name}")
+def disability_type_delete(name: str, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.disability_type.delete", "disability_type",
+                lambda: catalog.disability_type_delete(db, name), name=name)
+
+
+@router.post("/disability-grades", status_code=201)
+def disability_grade_add(body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.disability_grade.add", "disability_grade",
+                lambda: catalog.disability_grade_add(db, body.get("name")), name=body.get("name"))
+
+
+@router.patch("/disability-grades/{name}")
+def disability_grade_rename(name: str, body: dict, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.disability_grade.rename", "disability_grade",
+                lambda: catalog.disability_grade_rename(db, name, body.get("name")), old=name, new=body.get("name"))
+
+
+@router.delete("/disability-grades/{name}")
+def disability_grade_delete(name: str, request: HttpRequest, db: Session = Depends(get_db)):
+    return _run(db, request, "catalog.disability_grade.delete", "disability_grade",
+                lambda: catalog.disability_grade_delete(db, name), name=name)

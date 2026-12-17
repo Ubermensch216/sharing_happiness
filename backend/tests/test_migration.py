@@ -4,7 +4,7 @@ import sqlite3
 
 from sqlalchemy import text
 
-from app.db.session import init_db, make_engine
+from app.db.session import SCHEMA_VERSION, init_db, make_engine
 
 
 def test_v1_database_gains_resource_color_column_and_keeps_rows(tmp_path):
@@ -44,8 +44,8 @@ def test_v1_database_gains_resource_color_column_and_keeps_rows(tmp_path):
             == [("", "", "", None, "")]
         assert c.execute(text("SELECT roster_status, dropped_at, dropped_reason FROM person")).all() == [("", None, "")]
         idx = {r[1] for r in c.execute(text("PRAGMA index_list(person)"))}
-        assert {"ix_person_rrn", "ix_person_head_rrn", "ix_person_roster_status"} <= idx
-        assert c.execute(text("SELECT value FROM setting WHERE key='schema_version'")).scalar() in (8, "8")
+        assert {"ix_person_rrn", "ix_person_head_rrn", "ix_person_rrn_hash", "ix_person_head_rrn_hash", "ix_person_roster_status"} <= idx
+        assert c.execute(text("SELECT value FROM setting WHERE key='schema_version'")).scalar() in (SCHEMA_VERSION, str(SCHEMA_VERSION))
     init_db(e2)                                    # 두 번 실행해도 안전
     e2.dispose()
 
@@ -79,4 +79,32 @@ def test_v6_single_qualification_becomes_list(tmp_path):
         ("병", "", [], "", "일반"),
         ("정", "옛자격", ["옛자격"], "", "일반"),
     ]
+    e2.dispose()
+
+
+def test_v9_normalizes_medical_aid_values(tmp_path):
+    path = tmp_path / "v9.db"
+    e1 = make_engine(path)
+    init_db(e1)
+    e1.dispose()
+    con = sqlite3.connect(path)
+    con.executescript(
+        "INSERT INTO person (name, protection_class, district, household_note, phone, history_only, medical_aid)"
+        " VALUES ('갑','기초수급','가동','','',0,'의료급여1종'),"
+        " ('을','기초수급','가동','','',0,'의료급여 2종'),"
+        " ('병','일반','가동','','',0,'해당없음'),"
+        " ('정','일반','가동','','',0,'특례');"
+        "UPDATE setting SET value='9' WHERE key='schema_version';"
+    )
+    con.commit()
+    con.close()
+
+    e2 = make_engine(path)
+    init_db(e2)
+    init_db(e2)
+    with e2.connect() as c:
+        rows = c.execute(text("SELECT name, medical_aid FROM person ORDER BY id")).all()
+        ver = c.execute(text("SELECT value FROM setting WHERE key='schema_version'")).scalar()
+    assert rows == [("갑", "1종"), ("을", "2종"), ("병", ""), ("정", "특례")]
+    assert ver in (SCHEMA_VERSION, str(SCHEMA_VERSION))
     e2.dispose()

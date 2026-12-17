@@ -8,10 +8,15 @@ import { Icon, TypeIcon, TYPE_ICON_CHOICES, Pencil, Plus, Trash2 } from '../../c
 
 interface CatalogCategory { code: string; label: string; requests: number; resources: number; allocations: number }
 interface CatalogType { code: string; name: string; short: string; icon: string; requests: number; resources: number; allocations: number; categories: CatalogCategory[] }
+interface CatalogItem { name: string; count: number }
+interface CatalogQualificationGroup { group: string; items: CatalogItem[] }
 interface Catalog {
   districts: { name: string; persons: number; donors: number }[]
   protection_classes: { name: string; weight: number; count: number }[]
   types: CatalogType[]
+  qualifications: CatalogQualificationGroup[]
+  disability_types: CatalogItem[]
+  disability_grades: CatalogItem[]
 }
 
 const rowCls = 'flex items-center gap-2 rounded-xl px-3 py-2'
@@ -51,11 +56,11 @@ function EditableName({ name, display, onRename }: { name: string; display?: Rea
   )
 }
 
-function AddRow({ label, placeholder, onAdd, children }: { label: string; placeholder: string; onAdd: (name: string) => Promise<boolean>; children?: ReactNode }) {
+function AddRow({ label, placeholder, maxLength = 40, onAdd, children }: { label: string; placeholder: string; maxLength?: number; onAdd: (name: string) => Promise<boolean>; children?: ReactNode }) {
   const [v, setV] = useState('')
   return (
     <form className="flex flex-wrap items-center gap-2" onSubmit={async e => { e.preventDefault(); if (v.trim() && await onAdd(v.trim())) setV('') }}>
-      <input className="input !min-h-10 min-w-40 flex-1" aria-label={label} placeholder={placeholder} maxLength={40} value={v} onChange={e => setV(e.target.value)} />
+      <input className="input !min-h-10 min-w-40 flex-1" aria-label={label} placeholder={placeholder} maxLength={maxLength} value={v} onChange={e => setV(e.target.value)} />
       {children}
       <button className="btn btn-primary" disabled={!v.trim()}><Icon as={Plus} size={16} />추가</button>
     </form>
@@ -287,12 +292,108 @@ function ResourceTypeSection({ cat }: { cat: ReturnType<typeof useCatalog> }) {
   )
 }
 
+function SimpleCatalogColumn({ title, items, addLabel, placeholder, maxLength, onAdd, onRename, onDelete }: {
+  title: string
+  items: CatalogItem[]
+  addLabel: string
+  placeholder: string
+  maxLength: number
+  onAdd: (name: string) => Promise<boolean>
+  onRename: (old: string, next: string) => Promise<boolean>
+  onDelete: (name: string) => void
+}) {
+  return (
+    <div className="flex flex-col justify-between space-y-3 rounded-xl border p-3" style={{ borderColor: 'var(--line)' }}>
+      <div className="space-y-2.5">
+        <h3 className="flex items-center gap-1.5 text-sm font-bold">
+          <span>{title}</span>
+          <span className="chip">{items.length}</span>
+        </h3>
+        <ul className="max-h-80 space-y-1.5 overflow-auto p-1">
+          {items.length === 0 && <li className="py-3 text-center text-sm" style={{ color: 'var(--muted)' }}>등록된 항목이 없습니다.</li>}
+          {items.map(item => {
+            const used = item.count > 0
+            return (
+              <li key={item.name} className={rowCls} style={{ background: 'var(--surface-2)' }}>
+                <EditableName name={item.name} onRename={n => onRename(item.name, n)} />
+                <span className="shrink-0 text-xs" style={{ color: 'var(--muted)' }}>{item.count}명</span>
+                <button type="button" className="btn btn-sm" aria-label={`${item.name} 삭제`} disabled={used}
+                  title={used ? '사용 중이라 삭제할 수 없습니다' : '삭제'} onClick={() => onDelete(item.name)}>
+                  <Icon as={Trash2} size={14} />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+      <div className="border-t pt-3" style={{ borderColor: 'var(--line)' }}>
+        <AddRow label={addLabel} placeholder={placeholder} maxLength={maxLength} onAdd={onAdd} />
+      </div>
+    </div>
+  )
+}
+
+function QualificationSection({ cat }: { cat: ReturnType<typeof useCatalog> }) {
+  const groups = cat.data?.qualifications ?? []
+  const total = groups.reduce((acc, g) => acc + g.items.length, 0)
+  return (
+    <section className="card space-y-3 p-4 xl:col-span-2">
+      <div>
+        <h2 className="font-bold">복지 자격명 (수급자 · 차상위) <span className="chip">{total}종</span></h2>
+        <p className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>
+          대상자 등록·명부 엑셀 가져오기에 쓰이는 자격명을 관리합니다. 이름을 바꾸면 해당 자격을 가진 대상자의 목록·자격분류도 함께 갱신되며, 사용 중인 항목은 삭제할 수 없습니다.
+        </p>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {groups.map((g, i) => (
+          <SimpleCatalogColumn key={g.group} title={`${i + 1}. ${g.group}`} items={g.items}
+            addLabel={`새 ${g.group} 자격명`}
+            placeholder={g.group === '수급자' ? '예: 기초해산급여' : '예: 한부모가족'}
+            maxLength={40}
+            onAdd={n => cat.apply(() => api.post<Catalog>(`/api/catalog/qualifications/${enc(g.group)}`, { name: n }), `'${n}'을(를) 추가했습니다`)}
+            onRename={(old, n) => cat.apply(() => api.patch<Catalog>(`/api/catalog/qualifications/${enc(g.group)}/${enc(old)}`, { name: n }), `'${n}'(으)로 이름을 바꿨습니다`)}
+            onDelete={name => { if (confirm(`'${name}' 자격명을 삭제할까요?`)) cat.apply(() => api.del<Catalog>(`/api/catalog/qualifications/${enc(g.group)}/${enc(name)}`), '자격명을 삭제했습니다') }} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function DisabilitySection({ cat }: { cat: ReturnType<typeof useCatalog> }) {
+  const types = cat.data?.disability_types ?? []
+  const grades = cat.data?.disability_grades ?? []
+  return (
+    <section className="card space-y-3 p-4 xl:col-span-2">
+      <div>
+        <h2 className="font-bold">장애유형 및 장애정도 <span className="chip">유형 {types.length} · 정도 {grades.length}</span></h2>
+        <p className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>
+          대상자 장애 정보 선택 목록입니다. 이름을 바꾸면 해당 값을 가진 대상자 정보도 함께 바뀌며, 사용 중인 항목은 삭제할 수 없습니다.
+        </p>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <SimpleCatalogColumn title="1. 장애유형" items={types}
+          addLabel="새 장애유형" placeholder="예: 희귀난치성장애" maxLength={20}
+          onAdd={n => cat.apply(() => api.post<Catalog>('/api/catalog/disability-types', { name: n }), `'${n}'을(를) 추가했습니다`)}
+          onRename={(old, n) => cat.apply(() => api.patch<Catalog>(`/api/catalog/disability-types/${enc(old)}`, { name: n }), `'${n}'(으)로 이름을 바꿨습니다`)}
+          onDelete={name => { if (confirm(`'${name}' 장애유형을 삭제할까요?`)) cat.apply(() => api.del<Catalog>(`/api/catalog/disability-types/${enc(name)}`), '장애유형을 삭제했습니다') }} />
+        <SimpleCatalogColumn title="2. 장애정도" items={grades}
+          addLabel="새 장애정도" placeholder="예: 미등록" maxLength={20}
+          onAdd={n => cat.apply(() => api.post<Catalog>('/api/catalog/disability-grades', { name: n }), `'${n}'을(를) 추가했습니다`)}
+          onRename={(old, n) => cat.apply(() => api.patch<Catalog>(`/api/catalog/disability-grades/${enc(old)}`, { name: n }), `'${n}'(으)로 이름을 바꿨습니다`)}
+          onDelete={name => { if (confirm(`'${name}' 장애정도를 삭제할까요?`)) cat.apply(() => api.del<Catalog>(`/api/catalog/disability-grades/${enc(name)}`), '장애정도를 삭제했습니다') }} />
+      </div>
+    </section>
+  )
+}
+
 export function CatalogPanel() {
   const cat = useCatalog()
   if (!cat.data) return <p role="status">불러오는 중…</p>
   return (
     <div className="grid items-start gap-4 xl:grid-cols-2">
       <ResourceTypeSection cat={cat} />
+      <QualificationSection cat={cat} />
+      <DisabilitySection cat={cat} />
       <ProtectionSection cat={cat} />
       <DistrictSection cat={cat} />
     </div>

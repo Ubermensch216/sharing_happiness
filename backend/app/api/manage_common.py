@@ -8,11 +8,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, nulls_last, select
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..codes import (
-    ALL_QUALIFICATIONS, DISABILITY_GRADES, DISABILITY_TYPES, GENDERS, canonical_qualifications, mask_rrn,
-    normalize_disability_grade, normalize_disability_type, normalize_gender, normalize_rrn, parse_rrn,
-    split_qualifications,
+    GENDERS, MEDICAL_AID_TYPES, canonical_qualifications,
+    mask_rrn, normalize_disability_grade, normalize_disability_type, normalize_gender, normalize_medical_aid,
+    normalize_rrn, parse_rrn, split_qualifications,
 )
+from ..db.crypto import rrn_hash
 from ..db.models import Allocation, Person
 from ..services import catalog
 from ..services import roster as roster_svc
@@ -93,7 +95,7 @@ class PersonIn(BaseModel):
 
 # 감사 로그·오류 메시지에 원문으로 남기지 않는 개인정보 항목
 PII_FIELDS = {"phone", "household_note", "rrn", "head_rrn", "mobile", "address"}
-ROSTER_TEXT_LIMITS = {"head_name": 60, "relation_to_head": 20, "address": 200, "medical_aid": 20, "mobile": 40}
+ROSTER_TEXT_LIMITS = {"head_name": 60, "relation_to_head": 20, "address": 200, "mobile": 40}
 
 
 def audit_safe(data: dict) -> dict:
@@ -117,7 +119,7 @@ def validate_rrn(db: Session, raw, label: str, *, unique_for: int | None = None,
     if not v:
         raise HTTPException(422, f"{label} 형식이 올바르지 않습니다 (예: 900101-1234567)")
     if check_unique:
-        stmt = select(Person.id).where(Person.rrn == v)
+        stmt = select(Person.id).where(Person.rrn_hash == rrn_hash(v))
         if unique_for is not None:
             stmt = stmt.where(Person.id != unique_for)
         if db.scalar(stmt) is not None:
@@ -145,18 +147,27 @@ def clean_roster_fields(db: Session, data: dict, current: Person | None = None) 
         raw = data["qualifications"]
         if raw is not None and not isinstance(raw, (list, str)):
             raise HTTPException(422, "자격명은 목록이어야 합니다")
-        items = canonical_qualifications(split_qualifications(raw))
+        quals_map = catalog.qualifications_raw(db)
+        all_quals = [q for qs in quals_map.values() for q in qs]
+        items = canonical_qualifications(split_qualifications(raw, quals_map), quals_map)
         keep = set(current.qualifications or []) if current else set()   # 엑셀에서 들어온 목록 밖 값은 유지만 허용
-        bad = [q for q in items if q not in ALL_QUALIFICATIONS and q not in keep]
+        bad = [q for q in items if q not in all_quals and q not in keep]
         if bad:
-            raise HTTPException(422, f"자격명은 {ALL_QUALIFICATIONS} 중에서 골라야 합니다: {bad}")
+            raise HTTPException(422, f"자격명은 {all_quals} 중에서 골라야 합니다: {bad}")
         out["qualifications"] = items
     if "disability_type" in data:
-        out["disability_type"] = validate_choice(data["disability_type"], DISABILITY_TYPES, "장애유형",
-                                                 normalize_disability_type, current.disability_type if current else None)
+        d_types = catalog.disability_types_raw(db)
+        out["disability_type"] = validate_choice(data["disability_type"], d_types, "장애유형",
+                                                 lambda v: normalize_disability_type(v, d_types),
+                                                 current.disability_type if current else None)
     if "disability_grade" in data:
-        out["disability_grade"] = validate_choice(data["disability_grade"], DISABILITY_GRADES, "장애정도",
-                                                  normalize_disability_grade, current.disability_grade if current else None)
+        d_grades = catalog.disability_grades_raw(db)
+        out["disability_grade"] = validate_choice(data["disability_grade"], d_grades, "장애정도",
+                                                  lambda v: normalize_disability_grade(v, d_grades),
+                                                  current.disability_grade if current else None)
+    if "medical_aid" in data:
+        out["medical_aid"] = validate_choice(data["medical_aid"], MEDICAL_AID_TYPES, "의료급여",
+                                             normalize_medical_aid, current.medical_aid if current else None)
     if "household_size" in data:
         raw = data["household_size"]
         if raw in (None, ""):
@@ -181,7 +192,7 @@ def clean_roster_fields(db: Session, data: dict, current: Person | None = None) 
 def validate_birth_date(bd: date | None) -> date | None:
     if bd is None:
         return None
-    if bd.year < 1900 or bd > date.today():
+    if bd.year < 1900 or bd > config.today():
         raise HTTPException(422, "생년월일은 1900년 이후 오늘 이전 날짜여야 합니다")
     return bd
 
@@ -201,6 +212,8 @@ def create_person_model(db: Session, body: PersonIn) -> Person:
         raise HTTPException(422, f"보호구분은 {names} 중 하나")
     data = body.model_dump()
     data.update(clean_roster_fields(db, data))
+    if data.get("relation_to_head") == "본인" and data.get("rrn") and not data.get("head_rrn"):
+        data["head_rrn"] = data["rrn"]
     data["gender"] = validate_gender(data.get("gender"))
     rrn_bd, rrn_gender = parse_rrn(data["rrn"]) if data["rrn"] else (None, "")
     data["gender"] = data["gender"] or rrn_gender

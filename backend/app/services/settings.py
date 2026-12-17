@@ -25,7 +25,7 @@ DEFAULTS: dict[str, Any] = {
     "stale_stock_days": 7,                # 들어온 뒤 이 일수가 지나도록 남아 있으면 현황에서 경고(자원은 보통 며칠 안에 소진)
     "district_adjacency": [],             # [["괴정1동","괴정2동"], ...]
     "backup_keep": 14,
-    "mask_rrn": False,                    # 화면의 주민번호 뒷자리 가리기(감사 로그는 설정과 무관하게 항상 가림)
+    "mask_rrn": True,                     # 화면의 주민번호 뒷자리 가리기(기본 ON, 감사 로그는 항상 가림)
 }
 
 

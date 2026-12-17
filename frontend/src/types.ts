@@ -93,16 +93,22 @@ export interface PersonItem {
   is_member?: boolean
   /** 대상자 목록에서 가구주 행 아래에 보여 줄 가구원 */
   members?: HouseholdMemberBrief[]
+  /** 가구원 상세 조회 시 소속 가구주 요약 */
+  head?: HouseholdMemberBrief | null
 }
 
 export interface HouseholdMemberBrief {
   id: number; name: string; relation_to_head: string; gender: string; birth_date: string | null
   rrn_display: string; qualification: string; roster_status: string
+  protection_class?: string; qualifications?: string[]; qualification_class?: string; medical_aid?: string
+  disability_type?: string; disability_grade?: string; mobile?: string; phone?: string
 }
 
 export interface HouseholdMember {
   id: number; name: string; relation_to_head: string; gender: string; birth_date: string | null; is_self: boolean
   is_head?: boolean
+  rrn_display?: string; qualification?: string; disability_type?: string; disability_grade?: string
+  mobile?: string; phone?: string; roster_status?: string
 }
 
 export interface PersonCooldown {

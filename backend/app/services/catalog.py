@@ -13,9 +13,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..codes import (
-    ALLOWED_TYPE_ICONS, CATEGORIES, CATEGORY_LABELS, DISABILITY_GRADES, DISABILITY_TYPES, GENDERS,
+    ALLOWED_TYPE_ICONS, CATEGORIES, CATEGORY_LABELS, DISABILITY_GRADES, DISABILITY_TYPES, GENDERS, MEDICAL_AID_TYPES,
     PROTECTION_CLASSES, PROTECTION_WEIGHT, QUALIFICATIONS, TYPE_ICONS, TYPE_SHORTS, TYPES, VULNERABILITY_TAGS,
-    _TYPE_ALIASES, type_of_category,
+    _QUAL_SPLIT_RE, _TYPE_ALIASES, _squash,
 )
 from ..db.kv import get_setting, set_setting
 from ..db.models import Allocation, Donor, Person, Request, Resource
@@ -23,8 +23,14 @@ from ..db.models import Allocation, Donor, Person, Request, Resource
 KEY_DISTRICTS = "catalog.districts"
 KEY_PROTECTION = "catalog.protection"
 KEY_TYPES = "catalog.types"
+KEY_QUALIFICATIONS = "catalog.qualifications"
+KEY_DISABILITY_TYPES = "catalog.disability_types"
+KEY_DISABILITY_GRADES = "catalog.disability_grades"
 MAX_NAME = 20          # Person.protection_class 컬럼 길이
 MAX_DISTRICT = 40      # Person.district 컬럼 길이
+MAX_QUALIFICATION = 40
+MAX_DISABILITY_TYPE = 20   # Person.disability_type 컬럼 길이
+MAX_DISABILITY_GRADE = 20  # Person.disability_grade 컬럼 길이
 MAX_TYPE_NAME = 30
 MAX_TYPE_SHORT = 12
 MAX_CAT_LABEL = 30
@@ -243,7 +249,7 @@ def types_raw(s: Session) -> list[dict]:
         | set(s.scalars(select(Allocation.category).distinct()))
     )
     for cc in sorted(x for x in used_cats if x):
-        tc = type_of_category(cc)
+        tc = cc.split("_", 1)[0] if "_" in cc else ""
         if tc in by_code and not any(c["code"] == cc for c in by_code[tc]["categories"]):
             by_code[tc]["categories"].append({"code": cc, "label": CATEGORY_LABELS.get(cc, cc)})
     return items
@@ -253,12 +259,35 @@ def type_names(s: Session) -> dict[str, str]:
     return {t["code"]: t["name"] for t in types_raw(s)}
 
 
+def type_icons(s: Session) -> dict[str, str]:
+    return {t["code"]: t["icon"] for t in types_raw(s)}
+
+
 def type_codes(s: Session) -> list[str]:
     return [t["code"] for t in types_raw(s)]
 
 
 def category_labels(s: Session) -> dict[str, str]:
     return {c["code"]: c["label"] for t in types_raw(s) for c in t["categories"]}
+
+
+def ai_taxonomy(s: Session) -> tuple[dict[str, str], dict[str, list[str]], dict[str, str]]:
+    """AI 스키마·폴백·임베딩 라벨용 동적 코드표 (types_map, categories_map, cat_labels)."""
+    items = types_raw(s)
+    t_map = {t["code"]: t["name"] for t in items}
+    c_map = {t["code"]: [c["code"] for c in t["categories"]] for t in items}
+    c_labels = {c["code"]: c["label"] for t in items for c in t["categories"]}
+    return t_map, c_map, c_labels
+
+
+def type_of_category(s: Session, category: str | None) -> str:
+    """동적 카탈로그 기준 세부분류 코드 → 소속 유형 코드(2~8자 커스텀 유형 지원)."""
+    if not category:
+        return ""
+    for t in types_raw(s):
+        if any(c["code"] == category for c in t["categories"]):
+            return t["code"]
+    return category.split("_", 1)[0] if "_" in category else ""
 
 
 def default_category(s: Session, type_code: str) -> str:
@@ -308,10 +337,181 @@ def code_table(s: Session) -> dict:
         "districts": district_names(s),
         "genders": list(GENDERS),
         "vulnerability_tags": VULNERABILITY_TAGS,
-        "qualifications": {k: list(v) for k, v in QUALIFICATIONS.items()},
-        "disability_types": list(DISABILITY_TYPES),
-        "disability_grades": list(DISABILITY_GRADES),
+        "qualifications": qualifications_raw(s),
+        "disability_types": disability_types_raw(s),
+        "disability_grades": disability_grades_raw(s),
+        "medical_aid_types": list(MEDICAL_AID_TYPES),
     }
+
+
+# ---------------- 복지 자격명 (수급자·차상위) ----------------
+def qualifications_raw(s: Session) -> dict[str, list[str]]:
+    saved = _load(s, KEY_QUALIFICATIONS)
+    if not isinstance(saved, dict):
+        return {k: list(v) for k, v in QUALIFICATIONS.items()}
+    out = {k: list(saved.get(k) if isinstance(saved.get(k), list) else v) for k, v in QUALIFICATIONS.items()}
+    for k, v in saved.items():
+        if k not in out and isinstance(v, list):
+            out[k] = list(v)
+    return out
+
+
+def qualification_names(s: Session) -> list[str]:
+    return [q for qs in qualifications_raw(s).values() for q in qs]
+
+
+def qualification_list(s: Session) -> list[dict]:
+    counts: dict[str, int] = {}
+    for qs in s.scalars(select(Person.qualifications)):
+        for q in (qs or []):
+            counts[q] = counts.get(q, 0) + 1
+    return [
+        {"group": cls, "items": [{"name": q, "count": counts.get(q, 0)} for q in names]}
+        for cls, names in qualifications_raw(s).items()
+    ]
+
+
+def _clean_qualification(name) -> str:
+    n = _clean(name, MAX_QUALIFICATION, "자격명")
+    if _QUAL_SPLIT_RE.search(n):
+        raise CatalogError("자격명에는 쉼표(,)·슬래시(/)·가운뎃점(·)·세미콜론(;)을 넣을 수 없습니다")
+    return n
+
+
+def qualification_add(s: Session, group: str, name) -> None:
+    from . import roster as roster_svc
+
+    items = qualifications_raw(s)
+    if group not in items:
+        raise CatalogError("자격분류를 찾을 수 없습니다", 404)
+    n = _clean_qualification(name)
+    sq = _squash(n)
+    if any(_squash(x) == sq for qs in items.values() for x in qs):
+        raise CatalogError("이미 있는 자격명입니다", 409)
+    items[group].append(n)
+    _save(s, KEY_QUALIFICATIONS, items)
+    for p in s.scalars(select(Person)):
+        if any(_squash(q) == sq for q in (p.qualifications or [])):
+            roster_svc.apply_qualifications(s, p, p.qualifications)
+
+
+def qualification_rename(s: Session, group: str, old: str, name) -> None:
+    from . import roster as roster_svc
+
+    items = qualifications_raw(s)
+    if group not in items or old not in items[group]:
+        raise CatalogError("자격명을 찾을 수 없습니다", 404)
+    new = _clean_qualification(name)
+    if new == old:
+        return
+    sq = _squash(new)
+    if any(_squash(x) == sq for g, qs in items.items() for x in qs if not (g == group and x == old)):
+        raise CatalogError("이미 있는 자격명입니다", 409)
+    items[group] = [new if x == old else x for x in items[group]]
+    _save(s, KEY_QUALIFICATIONS, items)
+    for p in s.scalars(select(Person)):
+        cur = list(p.qualifications or [])
+        if old in cur:
+            roster_svc.apply_qualifications(s, p, [new if x == old else x for x in cur])
+
+
+def qualification_delete(s: Session, group: str, name: str) -> None:
+    items = qualifications_raw(s)
+    if group not in items or name not in items[group]:
+        raise CatalogError("자격명을 찾을 수 없습니다", 404)
+    used = sum(1 for qs in s.scalars(select(Person.qualifications)) if name in (qs or []))
+    if used:
+        raise CatalogError(f"{used}명의 대상자가 사용 중이라 삭제할 수 없습니다. 먼저 대상자의 자격을 변경하세요", 409)
+    items[group] = [x for x in items[group] if x != name]
+    _save(s, KEY_QUALIFICATIONS, items)
+
+
+# ---------------- 장애유형 & 장애정도 ----------------
+def _simple_raw(s: Session, key: str, defaults: list[str], col) -> list[str]:
+    saved = _load(s, key)
+    items = list(saved) if isinstance(saved, list) else list(defaults)
+    known = set(items)
+    used = [r for r in s.scalars(select(col).distinct().order_by(col)) if r and r not in known]
+    return items + used
+
+
+def _simple_list(s: Session, key: str, defaults: list[str], col) -> list[dict]:
+    counts = dict(s.execute(select(col, func.count()).group_by(col)).all())
+    return [{"name": n, "count": counts.get(n, 0)} for n in _simple_raw(s, key, defaults, col)]
+
+
+def _simple_add(s: Session, key: str, defaults: list[str], col, max_len: int, label: str, name) -> None:
+    n = _clean(name, max_len, label)
+    items = _simple_raw(s, key, defaults, col)
+    sq = _squash(n)
+    if any(_squash(x) == sq for x in items):
+        raise CatalogError(f"이미 있는 {label}입니다", 409)
+    _save(s, key, items + [n])
+
+
+def _simple_rename(s: Session, key: str, defaults: list[str], col, max_len: int, label: str, old: str, name) -> None:
+    items = _simple_raw(s, key, defaults, col)
+    if old not in items:
+        raise CatalogError(f"{label}을(를) 찾을 수 없습니다", 404)
+    new = _clean(name, max_len, label)
+    if new == old:
+        return
+    sq = _squash(new)
+    if any(_squash(x) == sq for x in items if x != old):
+        raise CatalogError(f"이미 있는 {label}입니다", 409)
+    for p in s.scalars(select(Person).where(col == old)):
+        setattr(p, col.key, new)
+    _save(s, key, [new if x == old else x for x in items])
+
+
+def _simple_delete(s: Session, key: str, defaults: list[str], col, label: str, name: str) -> None:
+    items = _simple_raw(s, key, defaults, col)
+    if name not in items:
+        raise CatalogError(f"{label}을(를) 찾을 수 없습니다", 404)
+    used = s.scalar(select(func.count()).select_from(Person).where(col == name)) or 0
+    if used:
+        raise CatalogError(f"{used}명의 대상자가 사용 중이라 삭제할 수 없습니다. 먼저 다른 값으로 바꾸세요", 409)
+    _save(s, key, [x for x in items if x != name])
+
+
+def disability_types_raw(s: Session) -> list[str]:
+    return _simple_raw(s, KEY_DISABILITY_TYPES, DISABILITY_TYPES, Person.disability_type)
+
+
+def disability_type_list(s: Session) -> list[dict]:
+    return _simple_list(s, KEY_DISABILITY_TYPES, DISABILITY_TYPES, Person.disability_type)
+
+
+def disability_type_add(s: Session, name) -> None:
+    _simple_add(s, KEY_DISABILITY_TYPES, DISABILITY_TYPES, Person.disability_type, MAX_DISABILITY_TYPE, "장애유형", name)
+
+
+def disability_type_rename(s: Session, old: str, name) -> None:
+    _simple_rename(s, KEY_DISABILITY_TYPES, DISABILITY_TYPES, Person.disability_type, MAX_DISABILITY_TYPE, "장애유형", old, name)
+
+
+def disability_type_delete(s: Session, name: str) -> None:
+    _simple_delete(s, KEY_DISABILITY_TYPES, DISABILITY_TYPES, Person.disability_type, "장애유형", name)
+
+
+def disability_grades_raw(s: Session) -> list[str]:
+    return _simple_raw(s, KEY_DISABILITY_GRADES, DISABILITY_GRADES, Person.disability_grade)
+
+
+def disability_grade_list(s: Session) -> list[dict]:
+    return _simple_list(s, KEY_DISABILITY_GRADES, DISABILITY_GRADES, Person.disability_grade)
+
+
+def disability_grade_add(s: Session, name) -> None:
+    _simple_add(s, KEY_DISABILITY_GRADES, DISABILITY_GRADES, Person.disability_grade, MAX_DISABILITY_GRADE, "장애정도", name)
+
+
+def disability_grade_rename(s: Session, old: str, name) -> None:
+    _simple_rename(s, KEY_DISABILITY_GRADES, DISABILITY_GRADES, Person.disability_grade, MAX_DISABILITY_GRADE, "장애정도", old, name)
+
+
+def disability_grade_delete(s: Session, name: str) -> None:
+    _simple_delete(s, KEY_DISABILITY_GRADES, DISABILITY_GRADES, Person.disability_grade, "장애정도", name)
 
 
 def type_list(s: Session) -> list[dict]:

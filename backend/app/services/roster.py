@@ -17,6 +17,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from ..db.crypto import rrn_hash
 from ..db.models import Allocation, Person, Request
 
 ROSTER_DROPPED = "dropped"
@@ -38,7 +39,7 @@ def head_filter() -> ColumnElement[bool]:
     """is_member 의 반대(가구주=대상자)를 SQL 조건으로."""
     return or_(
         Person.relation_to_head == HEAD_RELATION,
-        and_(Person.relation_to_head == "", or_(Person.rrn == "", Person.head_rrn == "", Person.rrn == Person.head_rrn)),
+        and_(Person.relation_to_head == "", or_(Person.rrn_hash == "", Person.head_rrn_hash == "", Person.rrn_hash == Person.head_rrn_hash)),
     )
 
 
@@ -50,9 +51,10 @@ def find_head(s: Session, p: Person) -> Person | None:
     """가구원의 가구주. 가구주주민번호가 같은 사람 중 관계가 '본인'인 사람(없으면 주민번호가 가구주주민번호인 사람)."""
     if not is_member(p) or not p.head_rrn:
         return None
-    cands = [h for h in s.scalars(select(Person).where(Person.head_rrn == p.head_rrn, Person.id != p.id).order_by(Person.id))
+    hh = p.head_rrn_hash or rrn_hash(p.head_rrn)
+    cands = [h for h in s.scalars(select(Person).where(Person.head_rrn_hash == hh, Person.id != p.id).order_by(Person.id))
              if not is_member(h)]
-    return cands[0] if cands else s.scalar(select(Person).where(Person.rrn == p.head_rrn, Person.id != p.id))
+    return cands[0] if cands else s.scalar(select(Person).where(Person.rrn_hash == hh, Person.id != p.id))
 
 
 def household_head(s: Session, p: Person) -> Person:
@@ -64,7 +66,8 @@ def household_members(s: Session, head: Person) -> list[Person]:
     """가구주 아래 가구원(가구주 본인 제외)."""
     if is_member(head) or not head.head_rrn:
         return []
-    return [m for m in s.scalars(select(Person).where(Person.head_rrn == head.head_rrn, Person.id != head.id)
+    hh = head.head_rrn_hash or rrn_hash(head.head_rrn)
+    return [m for m in s.scalars(select(Person).where(Person.head_rrn_hash == hh, Person.id != head.id)
                                  .order_by(Person.birth_date, Person.id)) if is_member(m)]
 
 
@@ -113,11 +116,13 @@ def protection_for_class(s: Session, cls: str) -> str:
 def apply_qualifications(s: Session, p: Person, items: list[str]) -> None:
     """자격명 목록을 저장하고 자격분류·연결 문자열을 맞춘다. 자격분류가 있으면 보호구분도 따라간다(매칭 가중치)."""
     from ..codes import canonical_qualifications, classify_qualifications, join_qualifications
+    from . import catalog
 
-    q = canonical_qualifications(items)
+    quals_map = catalog.qualifications_raw(s)
+    q = canonical_qualifications(items, quals_map)
     p.qualifications = q
     p.qualification = join_qualifications(q)
-    p.qualification_class = classify_qualifications(q)
+    p.qualification_class = classify_qualifications(q, quals_map)
     prot = protection_for_class(s, p.qualification_class)
     if prot:
         p.protection_class = prot

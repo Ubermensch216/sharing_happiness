@@ -150,26 +150,29 @@ DISABILITY_TYPES = [
     "신장장애", "심장장애", "호흡기장애", "간장애", "안면장애", "장루·요루장애", "뇌전증장애",
 ]
 DISABILITY_GRADES = ["심한장애", "심하지 않은 장애"]
+MEDICAL_AID_TYPES = ["1종", "2종"]
 
 
 def _squash(v) -> str:
     return re.sub(r"\s+", "", str(v or ""))
 
 
-def qualification_class(name) -> str:
+def qualification_class(name, qualifications: dict[str, list[str]] | None = None) -> str:
     """자격명 → 자격분류(수급자/차상위). 모르면 ''."""
+    table = qualifications if qualifications is not None else QUALIFICATIONS
     n = _squash(name)
-    for cls, names in QUALIFICATIONS.items():
+    for cls, names in table.items():
         if any(_squash(x) == n for x in names):
             return cls
     return ""
 
 
-def normalize_qualification(value) -> str:
+def normalize_qualification(value, qualifications: dict[str, list[str]] | None = None) -> str:
     """공백 차이를 무시하고 표준 자격명으로 맞춘다. 목록에 없으면 원래 값(공백 정리)."""
+    table = qualifications if qualifications is not None else QUALIFICATIONS
     raw = str(value or "").strip()
     n = _squash(raw)
-    for names in QUALIFICATIONS.values():
+    for names in table.values():
         for x in names:
             if _squash(x) == n:
                 return x
@@ -183,62 +186,93 @@ QUALIFICATION_CLASS_ORDER = list(QUALIFICATIONS)
 _QUAL_SPLIT_RE = re.compile(r"[,，/／·ㆍ・;；\r\n]+")
 
 
-def split_qualifications(value) -> list[str]:
+def split_qualifications(value, qualifications: dict[str, list[str]] | None = None) -> list[str]:
     """'기초생계급여, 모자가족' / '기초생계급여/기초의료급여' / 줄바꿈 등 → 정규화된 자격명 목록(순서 유지, 중복 제거)."""
     if value is None:
         return []
     items = value if isinstance(value, (list, tuple)) else _QUAL_SPLIT_RE.split(str(value))
     out: list[str] = []
     for it in items:
-        q = normalize_qualification(it)
+        q = normalize_qualification(it, qualifications)
         if q and q not in out:
             out.append(q)
     return out
 
 
-def canonical_qualifications(items) -> list[str]:
+def canonical_qualifications(items, qualifications: dict[str, list[str]] | None = None) -> list[str]:
     """중복을 없애고 코드표 순서(수급자 → 차상위, 목록 밖 값은 맨 뒤 입력 순)로 정렬한다. 비교·저장용."""
-    uniq = split_qualifications(list(items or []))
-    known = [q for q in ALL_QUALIFICATIONS if q in uniq]
-    return known + [q for q in uniq if q not in ALL_QUALIFICATIONS]
+    table = qualifications if qualifications is not None else QUALIFICATIONS
+    all_quals = [q for qs in table.values() for q in qs]
+    uniq = split_qualifications(list(items or []), table)
+    known = [q for q in all_quals if q in uniq]
+    known_set = set(known)
+    return known + [q for q in uniq if q not in known_set]
 
 
-def classify_qualifications(items) -> str:
+def classify_qualifications(items, qualifications: dict[str, list[str]] | None = None) -> str:
     """자격명 목록 → 자격분류. 수급자 항목이 하나라도 있으면 수급자, 아니면 차상위, 둘 다 없으면 ''."""
-    classes = {qualification_class(q) for q in items or []}
-    return next((c for c in QUALIFICATION_CLASS_ORDER if c in classes), "")
+    table = qualifications if qualifications is not None else QUALIFICATIONS
+    order = list(table)
+    classes = {qualification_class(q, table) for q in items or []}
+    return next((c for c in order if c in classes), "")
 
 
 def join_qualifications(items) -> str:
     return ", ".join(items or [])
 
 
-def normalize_disability_type(value) -> str:
+def normalize_disability_type(value, disability_types: list[str] | None = None) -> str:
     """'지체' / '지체장애' / '장루요루' → 표준 장애유형. 목록에 없으면 원래 값."""
+    types = disability_types if disability_types is not None else DISABILITY_TYPES
     raw = str(value or "").strip()
     n = _squash(raw).replace("·", "").replace("/", "").replace("ㆍ", "")
     if not n:
         return ""
-    for t in DISABILITY_TYPES:
-        key = t.replace("·", "")
+    for t in types:
+        key = _squash(t).replace("·", "")
         if n in (key, key.removesuffix("장애")):
             return t
     return raw
 
 
-def normalize_disability_grade(value) -> str:
+def normalize_disability_grade(value, disability_grades: list[str] | None = None) -> str:
     """'심한' / '심하지않은장애' / 구 등급(1~3급 → 심한장애, 4~6급 → 심하지 않은 장애) 정규화."""
+    grades = disability_grades if disability_grades is not None else DISABILITY_GRADES
     raw = str(value or "").strip()
     n = _squash(raw)
     if not n:
         return ""
-    if n.startswith("심하지않"):
+    for g in grades:
+        if n == _squash(g):
+            return g
+    if n.startswith("심하지않") and "심하지 않은 장애" in grades:
         return "심하지 않은 장애"
-    if n.startswith("심한"):
+    if n.startswith("심한") and "심한장애" in grades:
         return "심한장애"
     m = re.fullmatch(r"([1-6])(급)?", n)
     if m:
-        return "심한장애" if int(m[1]) <= 3 else "심하지 않은 장애"
+        target = "심한장애" if int(m[1]) <= 3 else "심하지 않은 장애"
+        if target in grades:
+            return target
+    return raw
+
+
+_MEDICAL_AID_RE = re.compile(r"(?:(?:기초)?의료(?:급여)?|제)?\(?([12])종?\)?")
+
+
+def normalize_medical_aid(value) -> str:
+    """'의료급여1종' / '의료급여 2종' / '1' / '제1종' → '1종'|'2종'. 비어있거나 없음 표기는 ''."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    raw = str(value).strip()
+    n = _squash(raw)
+    if not n or n in ("없음", "해당없음", "미해당", "비대상", "-"):
+        return ""
+    m = _MEDICAL_AID_RE.fullmatch(n)
+    if m:
+        return f"{m[1]}종"
     return raw
 
 

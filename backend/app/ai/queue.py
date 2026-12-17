@@ -6,6 +6,7 @@ import asyncio
 import itertools
 import json
 import threading
+import weakref
 from collections.abc import Callable
 from typing import Any
 
@@ -17,6 +18,17 @@ from . import enrich
 from .ollama_client import OllamaClient, active_client
 
 PRIO_USER, PRIO_NEW, PRIO_BULK = 0, 1, 2
+_ollama_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+def ollama_slot() -> asyncio.Lock:
+    """현재 이벤트 루프에서 Ollama 호출(백그라운드 큐 + 대화형 API)을 1건씩 직렬화하는 락."""
+    loop = asyncio.get_running_loop()
+    lock = _ollama_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _ollama_locks[loop] = lock
+    return lock
 
 
 class EventBroker:
@@ -136,17 +148,18 @@ class AiQueue:
 
     async def _run(self, kind: str, payload: dict) -> None:
         client = self.client_provider()
-        with self.session_factory() as s:
-            if kind == "request":
-                await enrich.enrich_request(s, payload["id"], client)
-                s.commit()
-                broker.publish({"type": "review_changed"})
-            elif kind == "resource":
-                await enrich.enrich_resource(s, payload["id"], client)
-                s.commit()
-                broker.publish({"type": "review_changed"})
-            elif kind == "explain":
-                from . import assist
-                await assist.explain_llm(s, payload["request_id"], payload["resource_id"], client)
-                s.commit()
-                broker.publish({"type": "explanation", **payload})
+        async with ollama_slot():
+            with self.session_factory() as s:
+                if kind == "request":
+                    await enrich.enrich_request(s, payload["id"], client)
+                    s.commit()
+                    broker.publish({"type": "review_changed"})
+                elif kind == "resource":
+                    await enrich.enrich_resource(s, payload["id"], client)
+                    s.commit()
+                    broker.publish({"type": "review_changed"})
+                elif kind == "explain":
+                    from . import assist
+                    await assist.explain_llm(s, payload["request_id"], payload["resource_id"], client)
+                    s.commit()
+                    broker.publish({"type": "explanation", **payload})

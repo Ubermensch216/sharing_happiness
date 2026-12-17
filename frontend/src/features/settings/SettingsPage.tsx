@@ -1,16 +1,14 @@
 import { useState } from 'react'
-import { Icon, SlidersHorizontal, Database, Server, Download, type LucideIcon } from '../../components/icons'
+import { Icon, SlidersHorizontal, Database, Server, type LucideIcon } from '../../components/icons'
 import { CatalogPanel } from './CatalogPanel'
 import { RulesPanel } from './RulesPanel'
 import { SystemPanel } from './SystemPanel'
-import { UpdatePanel } from './UpdatePanel'
 
-type Tab = 'rules' | 'data' | 'system' | 'update'
+type Tab = 'rules' | 'data' | 'system'
 const MENUS: { key: Tab; label: string; desc: string; icon: LucideIcon }[] = [
   { key: 'rules', label: '매칭 기준', desc: '점수 가중치 · 배분 규칙', icon: SlidersHorizontal },
   { key: 'data', label: '기준 정보', desc: '자원 유형 · 보호구분 · 행정동', icon: Database },
-  { key: 'system', label: '시스템', desc: '기관 · 화면 · AI · 백업 · 로그', icon: Server },
-  { key: 'update', label: '업데이트', desc: '새 버전 확인 · 적용', icon: Download },
+  { key: 'system', label: '시스템', desc: '기관 · 화면 · AI · 업데이트 · 백업 · 로그', icon: Server },
 ]
 
 export default function SettingsPage() {
@@ -38,7 +36,6 @@ export default function SettingsPage() {
         {tab === 'rules' && <RulesPanel />}
         {tab === 'data' && <CatalogPanel />}
         {tab === 'system' && <SystemPanel />}
-        {tab === 'update' && <UpdatePanel />}
       </div>
     </div>
   )

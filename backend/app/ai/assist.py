@@ -1,6 +1,7 @@
 """보조 AI 기능: 추천 사유(설명) 생성, 엑셀 헤더 매핑 제안."""
 from __future__ import annotations
 
+import hashlib
 import re
 
 from sqlalchemy.orm import Session
@@ -9,8 +10,14 @@ from .. import config
 from ..db.models import ExplanationCache
 from ..matching.context import MatchContext
 from ..matching.engine import evaluate_pair
+from ..services import catalog
 from . import explain, prompts
 from .ollama_client import OllamaClient
+
+
+def facts_sig(facts: list[str]) -> str:
+    """사실 목록의 해시 지문. 날짜·이력·요청·자원이 바뀌면 캐시가 자동 무효화된다."""
+    return hashlib.sha256("\n".join(facts).encode("utf-8")).hexdigest()[:12]
 
 
 def cache_key(request_id: int, resource_id: int) -> str:
@@ -24,29 +31,37 @@ def numbers_ok(text: str, facts: list[str]) -> bool:
 
 
 def get_explanation(s: Session, request_id: int, resource_id: int, month: str | None = None) -> dict:
-    """즉시 응답: 캐시된 LLM 문장이 있으면 그것, 없으면 규칙 문장."""
-    cached = s.get(ExplanationCache, cache_key(request_id, resource_id))
-    if cached:
-        return {"text": cached.text, "source": cached.source, "pending": False}
+    """즉시 응답: 현재 사실 지문과 일치하는 캐시된 LLM 문장이 있으면 그것, 없으면 규칙 문장."""
     ctx = MatchContext.build(s, month=month)
     if request_id not in ctx.requests or resource_id not in ctx.resources:
         return {"text": "", "source": "none", "pending": False}
+    req, res = ctx.requests[request_id], ctx.resources[resource_id]
     ev = evaluate_pair(ctx, request_id, resource_id)
-    text = explain.rule_text(ctx.persons[ctx.requests[request_id].person_id], ctx.requests[request_id],
-                             ctx.resources[resource_id], ev)
+    t_names, c_labels = catalog.type_names(s), catalog.category_labels(s)
+    fs = explain.facts(ctx.persons[req.person_id], req, res, ev, type_names=t_names, cat_labels=c_labels)
+    sig = facts_sig(fs)
+    cached = s.get(ExplanationCache, cache_key(request_id, resource_id))
+    if cached and (not cached.facts_hash or cached.facts_hash == sig):
+        return {"text": cached.text, "source": cached.source, "pending": False}
+    text = " · ".join(fs[:-1]) + f" — {fs[-1]}"
     return {"text": text, "source": "rule", "pending": True, "violations": ev["violations"]}
 
 
 async def explain_llm(s: Session, request_id: int, resource_id: int, client: OllamaClient | None) -> str | None:
-    key = cache_key(request_id, resource_id)
-    if s.get(ExplanationCache, key) or client is None or not config.AI_ENABLED:
+    if client is None or not config.AI_ENABLED:
         return None
     ctx = MatchContext.build(s)
     if request_id not in ctx.requests or resource_id not in ctx.resources:
         return None
     req, res = ctx.requests[request_id], ctx.resources[resource_id]
     ev = evaluate_pair(ctx, request_id, resource_id)
-    facts = explain.facts(ctx.persons[req.person_id], req, res, ev)
+    t_names, c_labels = catalog.type_names(s), catalog.category_labels(s)
+    facts = explain.facts(ctx.persons[req.person_id], req, res, ev, type_names=t_names, cat_labels=c_labels)
+    key = cache_key(request_id, resource_id)
+    sig = facts_sig(facts)
+    existing = s.get(ExplanationCache, key)
+    if existing and existing.facts_hash == sig:
+        return None
     prompt = prompts.load("explain_v1").replace("{facts}", "\n".join(f"- {f}" for f in facts))
     s.commit()                           # LLM 응답(수 초)을 기다리는 동안 DB 읽기 스냅샷/잠금을 잡지 않는다
     try:
@@ -56,7 +71,13 @@ async def explain_llm(s: Session, request_id: int, resource_id: int, client: Oll
     text = text.strip().strip('"')
     if not text or len(text) > 240 or not numbers_ok(text, facts):
         return None                      # 수치가 어긋나면 폐기 → 규칙 문장 유지
-    s.add(ExplanationCache(key=key, text=text, source="llm"))
+    row = s.get(ExplanationCache, key)
+    if row is None:
+        s.add(ExplanationCache(key=key, text=text, source="llm", facts_hash=sig))
+    else:
+        row.text = text
+        row.source = "llm"
+        row.facts_hash = sig
     s.flush()
     return text
 
