@@ -85,10 +85,11 @@ ollama pull bge-m3
 | **이 PC에서만 쓰기** | `start.bat` | `http://127.0.0.1:8000` (서버가 준비되면 3~10초 안에 브라우저가 자동으로 열림) |
 | **같은 사무실 PC와 함께 쓰기** | `start_lan.bat` | 같은 사내망 PC에서 `http://<이 PC의 IP>:8000` 으로 접속 |
 | **테스트 데이터로 둘러보기** | `load_demo_data.bat` | 명부 114가구(258명) · 요청 120건 · 자원 40건 · 배부 80건 샘플을 넣음(중복 없음, 넣기 전 자동 백업) |
-| **서비스 끄기** | 실행 중인 검은 창 닫기 또는 `Ctrl+C` | 업데이트한 뒤에는 기존 창을 꼭 닫고 `start.bat` 을 다시 실행 |
+| **서비스 끄기** | 실행 중인 검은 창 닫기 또는 `Ctrl+C` | 업데이트 후 재실행 안내가 나오면 기존 창을 닫고 `start.bat` 을 다시 실행 |
+| **새 버전 받기** | `설정(⚙) → 업데이트` | GitHub의 새 버전을 확인해 적용하고, 재실행이 필요한지 알려 줌 (아래 4장 ⑥ 설정 참고) |
 
 > **로그인 암호**  
-> 처음 실행하면 서버가 설치된 PC에서 암호를 정합니다(10자 이상, 글자·숫자·기호 중 두 가지 이상). 암호는 해시로만 저장되고, 여러 번 틀리면 잠기며, 1시간 동안 조작이 없으면 다시 묻습니다. 변경은 `설정 → 시스템`에서 합니다. 잊었다면 이 PC에서 `backend\.venv\Scripts\python.exe -m app.cli reset-password` 를 `backend` 폴더 안에서 실행하세요. DB 파일 자체는 암호화되지 않으므로 PC 계정과 백업 파일도 함께 관리하세요.
+> 처음 실행하면 서버가 설치된 PC에서 암호를 정합니다(10자 이상, 글자·숫자·기호 중 두 가지 이상). 암호는 해시로만 저장되고, 여러 번 틀리면 잠기며, 1시간 동안 조작이 없으면 다시 묻습니다. 자리를 비울 때는 헤더의 `로그아웃`을 누르세요. 암호 변경은 `설정 → 시스템`에서 합니다. 잊었다면 이 PC에서 `backend\.venv\Scripts\python.exe -m app.cli reset-password` 를 `backend` 폴더 안에서 실행하세요. DB 파일 자체는 암호화되지 않으므로 PC 계정과 백업 파일도 함께 관리하세요.
 
 > **LAN 공유(`start_lan.bat`) 보안 주의**  
 > 통신이 암호화되지 않아(HTTP) 같은 망에서 암호와 개인정보를 엿볼 수 있습니다. 믿을 수 있는 **사내 개인 네트워크**에서만 쓰고, Windows 방화벽 허용 창이 뜨면 **개인 네트워크만** 허용하세요. 공용 Wi-Fi에서는 절대 쓰지 마세요.
@@ -97,7 +98,7 @@ ollama pull bge-m3
 
 ## 4. 주요 화면 및 핵심 기능
 
-화면 맨 위 헤더는 늘 고정되어 있어 어느 화면에서든 다음 항목을 바로 쓸 수 있습니다: **기관 로고·기관명**, **AI 상태 표시등**(초록=준비됨, 깜빡임=분석 중, 회색=규칙 기반만 사용), **주 메뉴 6개**(현황 ┃ 지원 상담 · 매칭 보드 · 배부 현황 ┃ 대상자 · 자원), **AI 검토함**(검토할 건수 배지), **설정(⚙)**. 배분·한도 계산은 늘 **이번 달** 기준이며, 지난달은 `현황`의 월 선택(보고용)과 `배부 현황`의 월 필터(명단 출력)로 봅니다.
+화면 맨 위 헤더는 늘 고정되어 있어 어느 화면에서든 다음 항목을 바로 쓸 수 있습니다: **기관 로고·기관명**, **AI 상태 표시등**(초록=준비됨, 깜빡임=분석 중, 회색=규칙 기반만 사용), **주 메뉴 6개**(현황 ┃ 지원 상담 · 매칭 보드 · 배부 현황 ┃ 대상자 · 자원), **로그아웃**, **AI 검토함**(검토할 건수 배지), **설정(⚙)**. 배분·한도 계산은 늘 **이번 달** 기준이며, 지난달은 `현황`의 월 선택(보고용)과 `배부 현황`의 월 필터(명단 출력)로 봅니다.
 
 ### ① 현황 (대시보드)
 
@@ -105,7 +106,7 @@ ollama pull bge-m3
 
 이번 달 무엇부터 챙겨야 하는지 한눈에 보여 줍니다.
 
-- **월별 브리핑**: 선택한 달의 확정 건수·금액, 아직 처리하지 못한 요청, 60일 넘게 기다리는 요청, 유통기한이 임박했거나 재고가 부족한 유형을 요약합니다.
+- **월별 브리핑**: 기본은 이번 달이며, 브리핑 오른쪽 월 선택으로 지난달 현황도 볼 수 있습니다(보고용). 선택한 달의 확정 건수·금액, 아직 처리하지 못한 요청, 60일 넘게 기다리는 요청, 유통기한이 임박했거나 재고가 부족한 유형을 요약합니다.
 - **누르면 이동하는 KPI 카드 5개**: 미해결 요청 · 오래 남은 자원 · 이번 달 확정 · AI 검토 대기 · AI 제안 수락률. 카드를 누르면 해당 조건으로 걸러진 목록 화면으로 바로 이동합니다.
 - **유형별 대기와 재고, 우선 알림**: 유형별 대기 요청 대비 재고 막대 그래프, 이번 달 유형별 확정 표, 60일 이상 대기자 목록, 유통기한 임박·오래 남은 자원(들어온 지 7일 넘게 남은 자원, 누르면 바로 배분) 목록을 함께 보여 줍니다.
 
@@ -115,7 +116,7 @@ ollama pull bge-m3
 
 창구나 전화로 찾아온 분을 한 화면에서 접수하고, 줄 수 있는 자원까지 바로 연결합니다.
 
-- **① 지원 대상자 (민원인)**: 기존 대상자를 검색하거나(개인정보 보호를 위해 검색 전에는 목록을 띄우지 않음) 새로 등록합니다. 신규 등록에서는 동명이인을 자동으로 알려 주고, 성별은 3단 토글로, 생년월일은 6자리나 8자리로 빠르게 입력하면 만 나이를 계산해 줍니다. 대상자를 고르면 **360° 브리핑 카드**에 이번 달 배부 한도, 최근 1년 수혜 이력, 유형별 쿨다운 경고, 진행 중인 요청이 한꺼번에 나타납니다.
+- **① 지원 대상자 (민원인)**: 기존 대상자를 검색하거나(개인정보 보호를 위해 검색 전에는 목록을 띄우지 않음) 새로 등록합니다. 신규 등록에서는 동명이인을 자동으로 알려 주고, 성별은 3단 토글로, 생년월일은 6자리나 8자리로 빠르게 입력하면 만 나이를 계산해 줍니다. 대상자를 고르면 **360° 브리핑 카드**에 이번 달 배부 한도, 최근 1년 수혜 이력, 유형별 쿨다운 경고, 진행 중인 요청이 한꺼번에 나타납니다. 아래 **최근 수혜 이력**의 항목을 누르면 그 자리에서 자원 ID·기탁자·기탁일·분류·수량·단가가 펼쳐지고, `→` 버튼으로 해당 자원의 수정 창으로 바로 이동합니다.
 - **② 요청 내용 & AI 분석**: 진행 중인 요청을 고르거나 상담 내용을 평소 말투 그대로 적고 **[AI로 분석 & 맞춤 자원 찾기]** 를 누르세요. AI가 여러 가지 필요, 긴급도(1~5), 취약 태그를 뽑아냅니다.
 - **③ 맞춤 자원 추천 & 원스톱 실행 바**: 대상자의 쿨다운·월 한도·적합도를 반영한 자원 카드를 `긴급 우선 / 균형 / 공평 분배` 전략별로 비교합니다. 아래 실행 바에서 **요청만 등록 / 요청 등록 + 배부 확정**, 그리고 **현장 배부완료**까지 화면을 옮기지 않고 처리합니다.
 - **요청 내역 탭**: 접수된 요청을 정렬·검색하고 종결·다시 열기·삭제합니다.
@@ -135,11 +136,11 @@ ollama pull bge-m3
 
 ### ④ 배부 현황 · 대상자 · 자원 (목록 관리 · 엑셀 가져오기/내보내기)
 
-![목록 관리](docs/screenshots/04-registry.png)
+![자원 목록](docs/screenshots/04-registry.png)
 
 세 메뉴 모두 주 메뉴에서 바로 들어갑니다(건수 배지·정렬·검색·페이지 나눔).
 
-- **배부 현황**: 배부완료·취소 처리, 서명받을 배부 명단 엑셀 출력.
+- **배부 현황**: 배부완료·취소 처리, 월 필터, 서명받을 배부 명단 엑셀 출력(월 필터로 고른 달의 명단).
 - **대상자**: 성별 필터, 생년월일, **배부 내역**(최근 일자·품명, 정렬 가능), 빠른 `+ 요청`. 배부 내역을 누르면 받은 전체 내역을 팝업으로 보고, 품명을 펼쳐 자원 정보를 확인하거나 자원 관리 창으로 이동합니다.
 - **자원**: **기탁일**, **배부 현황** 한 칸(상태 아이콘 미배부·배부 중·전달 대기·배부 완료 + 배부/전체 수량 + 전달·전달 대기 막대 + 받은 사람 버튼: 누르면 받은 대상자 목록 팝업, 이름을 펼쳐 정보 확인 · 대상자 관리 창으로 이동), 색상 태그, 문장이나 사진으로 AI 등록, 수정. 등록할 때 **이 유형을 기다리는 인원**이 보이고, 저장하면 **받을 사람 고르기** 창이 바로 열려 그 자리에서 배부를 확정합니다(입고 즉시 배분). 이미 등록된 자원은 목록의 `배분` 버튼으로 엽니다.
 - **엑셀 가져오기**(세 화면의 버튼): 기존 엑셀(대상자·자원·배부)을 끌어다 놓으면 한 번에 들어옵니다. 열 이름이 다르면 **열 이름 확인 창**에서 AI와 규칙이 추천한 연결을 검토할 수 있습니다. 이미 있는 행은 자동으로 건너뛰고, 가져오기 직전에 DB를 백업합니다. 끝나면 연결률·동명이인 후보·분류 불일치 의심 항목을 담은 **이관 리포트**를 보여 줍니다.
@@ -161,6 +162,8 @@ ollama pull bge-m3
 - **기준 정보**: 기관 사정에 맞게 **자원 유형·세부분류(이름·짧은 이름·아이콘)**, **보호구분과 취약도 점수**, **행정동과 인접 행정동 표**를 추가·수정·삭제할 수 있습니다.
 - **시스템**: 헤더에 보일 **기관 로고(아이콘)·기관명**, 라이트/다크 테마, 글자 크기(3단계), 완료 축하 효과를 설정합니다. Ollama와 AI 작업 대기열 상태 확인, **전체 재분석**, **지금 백업**과 백업 목록, **감사 로그** 조회도 여기서 합니다.
 - **업데이트**: **[업데이트 확인]** 을 누르면 GitHub 저장소(`main`)의 새 변경 내용과 **업데이트 후 재실행이 필요한지**를 먼저 보여 주고, **[지금 업데이트]** 로 적용합니다. 서버 코드나 패키지가 바뀌면 재실행을, 화면만 바뀌면 새로고침을 안내합니다. 적용 직전에 DB를 백업하고, 실패하면 이전 버전으로 되돌립니다. *(`git clone` 으로 받은 설치본에서, 서버 PC에서만 쓸 수 있습니다. 공개 저장소라 GitHub 로그인은 필요 없고 인터넷 연결만 있으면 됩니다. 화면이 바뀐 업데이트에는 Node.js가 필요합니다.)*
+
+![업데이트](docs/screenshots/07-update.png)
 
 ---
 
@@ -224,6 +227,9 @@ ollama pull bge-m3
 | 브라우저가 자동으로 열리지 않음 | 검은 창에 `Uvicorn running` 이 나올 때까지 3~10초 기다린 뒤 `http://127.0.0.1:8000` 을 직접 입력 |
 | 화면이 하얗거나 예전 화면이 보임 | 브라우저에서 `Ctrl+F5`로 강력 새로고침. 업데이트 직후라면 기존 검은 창을 닫고 `start.bat` 다시 실행 |
 | `포트 8000 을 다른 프로그램이 사용 중` | 8000번 포트를 쓰는 프로그램을 끄거나, `backend\.venv\Scripts\python.exe -m app.cli serve --port 8080 --open` 으로 다른 포트에서 실행 |
+| `설정 → 업데이트`에 "압축 파일로 설치한 프로그램이라…" | 배포 ZIP 설치본은 화면에서 업데이트할 수 없습니다. 새 배포 ZIP 의 내용을 설치 폴더에 덮어쓰고(`var` 폴더는 지우지 않음) `start.bat` 을 실행 |
+| 업데이트 확인 시 "GitHub 에 연결하지 못했습니다" | 인터넷 연결과 회사 방화벽이 `github.com` 을 막는지 확인. GitHub 로그인은 필요 없음 |
+| 업데이트 확인 시 "직접 고친 파일이 있습니다" | 설치 폴더의 프로그램 파일을 손으로 고친 경우입니다. 고친 내용을 되돌리거나 개발 담당자에게 문의 |
 | 위쪽 AI 표시등이 회색(`AI 쉬는 중`) | Ollama가 켜져 있는지, `ollama list` 에 `gemma4:e2b`와 `bge-m3`가 있는지 확인. 없어도 규칙 기반 매칭은 정상 동작 |
 | AI 분석이 끝나기 전에 배정해도 되나요? | 됩니다. 요청과 자원을 등록하면 AI 분석은 백그라운드에서 진행되고, 그동안에도 규칙 기반으로 바로 매칭하고 확정할 수 있습니다 |
 
@@ -236,16 +242,16 @@ ollama pull bge-m3
 ```text
 backend/app/
   matching/   context(사전 집계) · eligibility(제외 사유·쿨다운) · scoring(5요소) · engine(후보·미리보기) · optimizer(순수 Python Min-Cost Flow/Greedy)
-  services/   allocation(초안·확정·낙관적 잠금) · autopilot · catalog(기준 정보) · dashboard · settings · audit · backup
-  ai/         ollama_client · schemas(enum) · enrich · assist(설명·명령·헤더) · queue(직렬 큐+SSE) · vectors(표준라이브러리 float32) · fallback_rules · prompts/
+  services/   allocation(초안·확정·낙관적 잠금) · autopilot · catalog(기준 정보) · dashboard · settings · audit · backup · auth(암호·세션) · roster(가구 명부) · update(GitHub 업데이트)
+  ai/         ollama_client · schemas(enum) · enrich · assist(설명·헤더 매핑) · queue(직렬 큐+SSE) · vectors(표준라이브러리 float32) · fallback_rules · prompts/
   io/         excel_import(이관 리포트) · excel_export
-  api/        board · manage(persons/requests/resources/allocations) · catalog · branding · data_io · ai_routes · system · serializers
+  api/        auth · board · manage(persons/requests/resources/allocations) · catalog · branding · data_io · ai_routes · system · update · serializers
   db/         models · session · migrations · kv
 frontend/src/
   components/ ui(공용 컨트롤·Gauge·QtyStepper·StepBadge) · PersonFields · Explain · OverrideDialog · icons · Toasts · ErrorBoundary
-  features/   dashboard · intake(PersonPanel·PersonSummaryCard·RequestComposer·ResourceMatcher·MatchResourceCard·IntakeDock)
+  features/   auth(AuthGate) · dashboard · intake(PersonPanel·PersonSummaryCard·RequestComposer·ResourceMatcher·MatchResourceCard·IntakeDock)
               board(BoardPage·BoardFilters·DeckCard·PersonCard·Tray·AutopilotPanel·StickerDialog)
-              registry(RegistryPage·RegistryEditors·RegistryTables·IntakeForms) · review · settings(RulesPanel·CatalogPanel·SystemPanel·UpdatePanel)
+              registry(RegistryPage·RegistryEditors·RegistryTables·IntakeForms·AllotDialog·HistoryDialog·ImportPage·RosterReview) · review · settings(RulesPanel·CatalogPanel·SystemPanel·UpdatePanel)
 scripts/      setup.ps1(설치·복구) · start.ps1(실행, -Lan) · load_demo_data.ps1 · common.ps1(공용 함수)
               ※ 루트의 *.bat 은 이 스크립트를 부르는 ASCII 전용 실행 파일(CRLF). .ps1 은 UTF-8(BOM) 으로 저장
 docs/         USER_GUIDE.md · BUILD_PLAN.md · IMPLEMENTATION_PLAN.md · screenshots/
@@ -279,4 +285,4 @@ powershell -ExecutionPolicy Bypass -File package_release.ps1
 
 ### 주요 환경변수
 
-`HAPPY_DATA_DIR` · `HAPPY_DB` · `HAPPY_BACKUP_DIR` · `HAPPY_BACKUP_KEEP` · `HAPPY_FRONTEND_DIST` · `HAPPY_AI=0`(AI 끄기) · `HAPPY_OLLAMA_URL` · `HAPPY_LLM_MODEL` · `HAPPY_EMBED_MODEL` · `HAPPY_TODAY=YYYY-MM-DD`
+`HAPPY_DATA_DIR` · `HAPPY_DB` · `HAPPY_BACKUP_DIR` · `HAPPY_BACKUP_KEEP` · `HAPPY_FRONTEND_DIST` · `HAPPY_AI=0`(AI 끄기) · `HAPPY_OLLAMA_URL` · `HAPPY_LLM_MODEL` · `HAPPY_EMBED_MODEL` · `HAPPY_UPDATE_REPO`(업데이트 저장소 주소) · `HAPPY_TODAY=YYYY-MM-DD`
