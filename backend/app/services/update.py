@@ -1,6 +1,7 @@
 """GitHub 저장소(origin/main)를 기준으로 한 프로그램 업데이트.
 
-- 확인: git fetch 후 지금 커밋과 origin/main 을 비교한다. 비공개 저장소이므로 이 PC 에 저장된 git 인증을 쓴다.
+- 확인: 공개 저장소(config.UPDATE_REPO)의 main 을 로그인 없이 받아 와 지금 커밋과 비교한다.
+  git 의 remote 설정(SSH 주소 등)이나 저장된 GitHub 로그인에 기대지 않는다.
 - 적용: fast-forward 로만 받는다. 화면(frontend/dist)은 저장소에 없으므로 화면 소스가 바뀌면 여기서 다시 빌드하고,
   빌드까지 성공해야 끝난다. 중간에 실패하면 코드를 이전 커밋으로 되돌린다.
 - 재실행 판단: 바뀐 파일 경로로 정한다. 적용 뒤의 '재실행 필요'는 서버가 켜질 때의 커밋과 지금 커밋을 비교하므로
@@ -130,11 +131,12 @@ def install_dist(built: Path, dist: Path) -> None:
 
 # ---------------- 업데이트 ----------------
 class Updater:
-    def __init__(self, root: Path | None = None, dist: Path | None = None,
+    def __init__(self, root: Path | None = None, dist: Path | None = None, repo_url: str | None = None,
                  builder: Callable[[Path, bool], Path] = build_frontend,
                  make_backup: Callable[[], object] = lambda: backup.make_backup(reason="before-update")):
         self.root = Path(root or config.BASE_DIR)
         self.dist = Path(dist or config.FRONTEND_DIST)
+        self.repo_url = repo_url or config.UPDATE_REPO
         self._builder = builder
         self._backup = make_backup
         self._lock = threading.Lock()
@@ -203,7 +205,9 @@ class Updater:
             raise UpdateError("업데이트 작업이 진행 중입니다.")
         try:
             try:
-                self._git("fetch", "--quiet", REMOTE, f"+refs/heads/{BRANCH}:{UPSTREAM}", timeout=FETCH_TIMEOUT)
+                # 저장된 로그인(자격 증명 관리자)을 쓰지 않아, 로그인 창이 뜨거나 오래된 로그인 때문에 실패하지 않게 한다.
+                self._git("-c", "credential.helper=", "fetch", "--quiet", "--no-tags", self.repo_url,
+                          f"+refs/heads/{BRANCH}:{UPSTREAM}", timeout=FETCH_TIMEOUT)
             except UpdateError as e:
                 raise UpdateError(_explain_fetch_error(str(e))) from e
             head = self._git("rev-parse", "HEAD").strip()
@@ -292,8 +296,8 @@ class Updater:
 
 def _explain_fetch_error(msg: str) -> str:
     low = msg.lower()
-    if any(k in low for k in ("authentication", "could not read username", "terminal prompts disabled", "repository not found", "403")):
-        return "GitHub 저장소에 로그인하지 못했습니다. 이 PC 의 명령 창에서 저장소 폴더로 이동해 git fetch 를 한 번 실행하고 GitHub 로그인을 마친 뒤 다시 시도해 주세요."
+    if any(k in low for k in ("authentication", "could not read username", "terminal prompts disabled", "repository not found", "403", "404")):
+        return "업데이트 저장소를 찾을 수 없습니다. 저장소가 비공개로 바뀌었거나 주소가 바뀌었을 수 있으니 관리자에게 문의해 주세요."
     if any(k in low for k in ("could not resolve host", "unable to access", "failed to connect", "timed out")):
         return "GitHub 에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요."
     return f"업데이트를 확인하지 못했습니다: {msg}"

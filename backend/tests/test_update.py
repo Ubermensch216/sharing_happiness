@@ -83,9 +83,10 @@ def no_build(root: Path, install: bool) -> Path:
     raise AssertionError("빌드하면 안 되는 업데이트")
 
 
-def make(app: Path, builder=no_build, backups: list | None = None) -> Updater:
+def make(app: Path, builder=no_build, backups: list | None = None, repo_url: str | None = None) -> Updater:
     log = backups if backups is not None else []
-    return Updater(root=app, dist=app / "frontend" / "dist", builder=builder, make_backup=lambda: log.append(1))
+    return Updater(root=app, dist=app / "frontend" / "dist", builder=builder, make_backup=lambda: log.append(1),
+                   repo_url=repo_url or git(app, "remote", "get-url", "origin"))
 
 
 def test_up_to_date(repos):
@@ -151,7 +152,7 @@ def test_backup_failure_stops_before_touching_code(repos):
     def fail():
         raise OSError("디스크 꽉 참")
 
-    u = Updater(root=app, builder=no_build, make_backup=fail)
+    u = Updater(root=app, builder=no_build, make_backup=fail, repo_url=git(app, "remote", "get-url", "origin"))
     target = publish(dev, "backend/app/main.py", "v2", "서버 개선")
     u.check(); u.start(target); u.wait()
     assert u.status()["job"]["state"] == "failed"
@@ -195,13 +196,26 @@ def test_stale_target_is_rejected_and_lock_released(repos):
 
 def test_unreachable_remote_is_explained(repos):
     _, app = repos
-    git(app, "remote", "set-url", "origin", str(app / "no-such-repo"))
-    with pytest.raises(UpdateError, match="업데이트를 확인하지 못했습니다|로그인하지 못했습니다|연결하지 못했습니다"):
-        make(app).check()
+    with pytest.raises(UpdateError, match="확인하지 못했습니다|찾을 수 없습니다|연결하지 못했습니다"):
+        make(app, repo_url=str(app / "no-such-repo")).check()
+
+
+def test_ignores_origin_remote_setting(repos):
+    """origin 이 SSH 주소이거나 없어도, 정해진 공개 저장소에서 받는다."""
+    dev, app = repos
+    url = git(app, "remote", "get-url", "origin")
+    git(app, "remote", "set-url", "origin", "git@github.com:nobody/none.git")
+    publish(dev, "backend/app/main.py", "v2", "서버 개선")
+    assert make(app, repo_url=url).check()["available"]
+
+
+def test_default_repo_is_public_https():
+    from app import config
+    assert config.UPDATE_REPO.startswith("https://github.com/")
 
 
 def test_not_a_git_install(tmp_path: Path):
-    st = make(tmp_path).status()
+    st = make(tmp_path, repo_url="unused").status()
     assert st["supported"] is False and "압축 파일" in st["reason"]
 
 
