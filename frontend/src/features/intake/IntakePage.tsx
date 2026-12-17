@@ -177,7 +177,7 @@ export default function IntakePage() {
     })
   }
 
-  const executeWorkflow = async (mode: 'request_only' | 'draft' | 'confirm', overrideNote = '') => {
+  const executeWorkflow = async (mode: 'request_only' | 'confirm', overrideNote = '') => {
     if (!hasPerson) return ui.toast('error', '대상자를 먼저 조회하거나 신규 등록 정보를 입력하세요')
     if (!activeRequest && !detail.trim()) return ui.toast('error', '요청 내용을 입력하세요')
     if (mode !== 'request_only' && selectedList.length === 0) return ui.toast('error', '배정할 보유 자원을 하나 이상 선택하세요')
@@ -192,9 +192,6 @@ export default function IntakePage() {
           const key = `${v.code}:${s.item.resource.id}`
           if (!seen.has(key)) { seen.add(key); preViolations.push({ code: v.code, message: `[${s.item.resource.description}] ${v.message}` }) }
         }
-      }
-      if (mode === 'draft' && selectedList.length > 1) {
-        preViolations.push({ code: 'REQUEST_DRAFTED', message: `한 요청에 초안 ${selectedList.length}건을 동시에 올립니다 (예외 사유가 기록됩니다)` })
       }
       if (summary && summary.month_count + selectedList.length > summary.max_monthly_allocations && !preViolations.some(v => v.code === 'MONTH_LIMIT')) {
         preViolations.push({ code: 'MONTH_LIMIT', message: `${summary.month} 월 최대 ${summary.max_monthly_allocations}건을 초과합니다 (현재 ${summary.month_count}건 + 신규 ${selectedList.length}건)` })
@@ -245,16 +242,13 @@ export default function IntakePage() {
               request_id: req.id, resource_id: sel.item.resource.id, qty: sel.qty,
               rule_override_note: overrideNote, month: ui.month,
             })
-            if (mode === 'confirm') {
-              const cm = await api.post<{ confirmed: number[]; conflicts: { draft_id: number; problems: { message: string }[] }[] }>(
-                '/api/allocations/commit', { draft_ids: [draft.id], month: ui.month, expected_versions: { [sel.item.resource.id]: sel.item.resource.version } })
-              if (cm.confirmed.includes(draft.id)) createdAllocs.push({ ...draft, status: 'confirmed' })
-              else {
-                conflicts.push(`${sel.item.resource.description}: ${cm.conflicts.flatMap(c => c.problems.map(p => p.message)).join(', ') || '확정 충돌'}`)
-                createdAllocs.push(draft)
-              }
-            } else {
-              createdAllocs.push(draft)
+            const cm = await api.post<{ confirmed: number[]; conflicts: { draft_id: number; problems: { message: string }[] }[] }>(
+              '/api/allocations/commit', { draft_ids: [draft.id], month: ui.month, expected_versions: { [sel.item.resource.id]: sel.item.resource.version } })
+            if (cm.confirmed.includes(draft.id)) createdAllocs.push({ ...draft, status: 'confirmed' })
+            else {
+              // 확정하지 못한 배정은 남겨 두지 않는다(재고·월 한도를 붙잡지 않도록)
+              await api.del(`/api/allocations/drafts/${draft.id}`).catch(() => {})
+              conflicts.push(`${sel.item.resource.description}: ${cm.conflicts.flatMap(c => c.problems.map(p => p.message)).join(', ') || '확정 충돌'}`)
             }
           } catch (err) {
             if (err instanceof ApiError && err.isOverride && !overrideNote.trim()) {
@@ -282,7 +276,6 @@ export default function IntakePage() {
 
       setCompleted({ personId: req.person_id, personName: req.name, request: finalReq, mode, allocations: createdAllocs, conflicts })
       if (mode === 'request_only') ui.toast('ok', `${req.name}님의 요청(#${req.id})을 등록했습니다`)
-      else if (mode === 'draft') ui.toast('ok', `초안 ${createdAllocs.length}건을 매칭 보드에 올렸습니다`)
       else {
         const confCount = createdAllocs.filter(a => a.status === 'confirmed').length
         if (confCount > 0) ui.toast('ok', `${req.name}님에게 자원 ${confCount}건을 즉시 확정했습니다`)

@@ -8,7 +8,7 @@ export interface CompletedState {
   personId: number
   personName: string
   request: PersonCardData
-  mode: 'request_only' | 'draft' | 'confirm'
+  mode: 'request_only' | 'confirm'
   allocations: AllocationData[]
   conflicts: string[]
 }
@@ -34,8 +34,9 @@ export function IntakeCompletedBanner({
             <Icon as={ClipboardCheck} size={20} style={{ color: 'var(--sage)' }} />
             <h2 className="text-base font-extrabold">
               {completed.mode === 'request_only' && `${completed.personName}님의 지원 요청이 등록되었습니다`}
-              {completed.mode === 'draft' && `${completed.personName}님의 요청에 초안 ${completed.allocations.length}건을 배정했습니다`}
-              {completed.mode === 'confirm' && `${completed.personName}님 지원 배정이 즉시 확정되었습니다`}
+              {completed.mode === 'confirm' && (completed.allocations.length
+                ? `${completed.personName}님 지원 배부가 확정되었습니다`
+                : `${completed.personName}님의 요청은 등록했지만 배부는 확정하지 못했습니다`)}
             </h2>
             <span className="chip" style={{ background: 'var(--surface)' }}>
               요청 #{completed.request.id} · {REQUEST_STATUS_LABEL[completed.request.status] ?? completed.request.status}
@@ -44,8 +45,8 @@ export function IntakeCompletedBanner({
           <p className="text-xs" style={{ color: 'var(--muted)' }}>
             {completed.mode === 'request_only'
               ? '지금 바로 보유 자원을 매칭하거나, 매칭 보드에서 다른 대상자와 함께 일괄 배분할 수 있습니다.'
-              : completed.mode === 'draft'
-                ? '매칭 보드 우측 트레이에서 최종 확인 후 확정할 수 있습니다.'
+              : !completed.allocations.length
+                ? '아래 사유를 확인한 뒤 다시 자원을 골라 확정하세요.'
                 : '재고와 수혜 이력이 즉시 반영되었습니다. 창구에서 물품을 바로 전달했다면 아래에서 배부완료 처리하세요.'}
           </p>
         </div>
@@ -74,9 +75,7 @@ export function IntakeCompletedBanner({
                   <span className="chip" style={{ background: 'var(--sage)', color: '#fff', borderColor: 'transparent' }}>
                     <Icon as={Check} size={12} />배부완료
                   </span>
-                ) : (
-                  <span className="chip">초안(보드 대기)</span>
-                )}
+                ) : null}
               </div>
             </li>
           ))}

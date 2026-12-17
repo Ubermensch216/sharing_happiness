@@ -49,7 +49,7 @@ export function RequestComposer({
           </div>
           <p className="text-sm leading-relaxed">{activeRequest.detail || '(요청 내용 없음)'}</p>
           <p className="text-xs" style={{ color: 'var(--muted)' }}>
-            오른쪽 보유 자원 목록에서 이 요청에 배정할 자원을 선택해 바로 초안 배정 또는 즉시 확정할 수 있습니다.
+            오른쪽 보유 자원 목록에서 이 요청에 배정할 자원을 선택해 바로 배부 확정할 수 있습니다.
           </p>
         </div>
       ) : (
