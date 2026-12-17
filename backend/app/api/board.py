@@ -402,7 +402,8 @@ class BatchItemIn(BaseModel):
 
 
 class BatchConfirmIn(BaseModel):
-    request_id: int
+    request_id: int | None = None
+    person_id: int | None = None
     items: list[BatchItemIn]
     rule_override_note: str = ""
     month: str | None = None
@@ -411,10 +412,13 @@ class BatchConfirmIn(BaseModel):
 @router.post("/allocations/batch-confirm")
 def batch_confirm(body: BatchConfirmIn, request: HttpRequest, db: Session = Depends(get_db)):
     """창구 상담 등에서 여러 자원을 한 트랜잭션으로 원자적 일괄 확정."""
+    if body.request_id is None and body.person_id is None:
+        raise HTTPException(422, "request_id 또는 person_id 중 하나를 지정하세요")
     try:
         allocs = svc.batch_confirm(
             db, body.request_id, [it.model_dump() for it in body.items],
             rule_override_note=body.rule_override_note, month=body.month, actor=actor(request),
+            person_id=body.person_id,
         )
     except svc.AllocationError as e:
         db.rollback()

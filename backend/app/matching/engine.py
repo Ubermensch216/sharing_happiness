@@ -80,17 +80,19 @@ def preview_for_request(ctx: MatchContext, req: Request, serialize_resource: Cal
                         is_existing_request: bool, browse_mode: bool, strategy: float | None = None) -> dict:
     """지원 상담 화면용 보유 자원 전체 실시간 적합도·자격 시뮬레이션."""
     has_type_filter = bool(el.request_types(req))
+    use_person_scoring = (not is_existing_request) and (not has_type_filter)
     w = effective_weights(ctx.settings, strategy)
-    rf = request_factors(ctx, req)
+    rf = None if use_person_scoring else request_factors(ctx, req)
     items: list[dict] = []
     for res in ctx.resources.values():
         if res.qty_remaining <= 0 and not ctx.draft_qty_by_resource.get(res.id):
             continue
-        violations = el.check(ctx, req, res)
-        # 요청 유형을 아직 지정하지 않은 상태에서는 유형 불일치(TYPE_MISMATCH) 위반을 붙이지 않는다.
-        if not is_existing_request and not has_type_filter:
-            violations = [v for v in violations if v.code != "TYPE_MISMATCH"]
-        sc = score_pair(ctx, req, res, w, rf)
+        if use_person_scoring:
+            violations = el.check_person(ctx, req.person_id, res)
+            sc = score_person(ctx, req.person_id, res, w)
+        else:
+            violations = el.check(ctx, req, res)
+            sc = score_pair(ctx, req, res, w, rf)
         items.append({
             "resource": serialize_resource(res),
             "eligible": not violations,

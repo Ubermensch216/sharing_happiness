@@ -30,7 +30,8 @@ export function RequestComposer({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-base font-bold">
           <StepBadge step={2} done={hasRequest} />
-          {activeRequest ? `기존 요청 #${activeRequest.id} 매칭 중` : '어떤 도움이 필요한가요?'}
+          <span>{activeRequest ? `기존 요청 #${activeRequest.id} 매칭 중` : '어떤 도움이 필요한가요?'}</span>
+          {!activeRequest && <span className="chip !py-0 !text-[11px]">선택사항</span>}
         </h2>
         {activeRequest && (
           <button type="button" className="btn btn-sm !min-h-8 text-xs" onClick={onClearActiveRequest}>
@@ -54,20 +55,23 @@ export function RequestComposer({
         </div>
       ) : (
         <>
-          <Field label="요청 내용 (상담 내용 자유 문장)"
+          <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
+            모두 선택사항입니다. 입력하지 않아도 1단계에서 대상자를 선택하면 오른쪽에서 바로 자원을 찾아 배부 확정할 수 있습니다.
+          </p>
+          <Field label="요청 내용 (선택 · 상담 내용 자유 문장)"
             hint="구체적 상황(가구 형태, 긴급 사유, 필요한 품목)을 적으면 AI가 복합 욕구와 긴급도를 정확히 추출합니다">
             <textarea className="input" rows={4} value={detail} onChange={e => onDetailChange(e.target.value)}
               placeholder="예: 혼자 사시는 80대 어르신인데 보일러가 고장 나 난방비도 없고 쌀도 떨어졌어요" />
           </Field>
 
           <div className="grid grid-cols-2 gap-2">
-            <Field label="등록 유형">
+            <Field label="등록 유형 (선택)">
               <select className="input" value={reqType} onChange={e => onTypeChange(e.target.value as TypeCode)}>
                 <option value="">유형 선택 (전체 보기)</option>
                 {allTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}
               </select>
             </Field>
-            <Field label="세부분류">
+            <Field label="세부분류 (선택)">
               <CategorySelect codes={codes} type={reqType} value={category} disabled={!reqType}
                 emptyLabel={reqType ? '(자동: 기타)' : '유형을 먼저 선택'} onChange={onCategoryChange} />
             </Field>

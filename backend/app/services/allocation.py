@@ -251,17 +251,24 @@ def commit(s: Session, draft_ids: list[int] | None = None, month: str | None = N
     return {"confirmed": confirmed, "conflicts": conflicts}
 
 
-def batch_confirm(s: Session, request_id: int, items: list[dict[str, Any]], rule_override_note: str = "",
-                  month: str | None = None, actor: str = "local") -> list[Allocation]:
-    """요청 1건에 여러 자원을 단일 트랜잭션으로 원자적 일괄 확정(하나라도 실패하면 전체 롤백)."""
+def batch_confirm(s: Session, request_id: int | None, items: list[dict[str, Any]], rule_override_note: str = "",
+                  month: str | None = None, actor: str = "local", person_id: int | None = None) -> list[Allocation]:
+    """요청 1건(또는 요청 없는 대상자)에 여러 자원을 단일 트랜잭션으로 원자적 일괄 확정(하나라도 실패하면 전체 롤백)."""
     if not items:
         raise AllocationError("배정할 자원을 하나 이상 선택하세요")
     _acquire_write_lock(s)
     month = config.default_month(month)
     ctx = MatchContext.build(s, month=month)
-    if request_id not in ctx.requests:
-        raise AllocationError("열린 요청이 아닙니다", [{"code": "REQUEST_CLOSED", "message": "처리되었거나 없는 요청", "overridable": False}])
-    req = ctx.requests[request_id]
+    if request_id is not None:
+        if request_id not in ctx.requests:
+            raise AllocationError("열린 요청이 아닙니다", [{"code": "REQUEST_CLOSED", "message": "처리되었거나 없는 요청", "overridable": False}])
+        req: Request | None = ctx.requests[request_id]
+        pid, member_id = req.person_id, req.member_id
+    else:
+        if person_id is None or person_id not in ctx.persons:
+            raise AllocationError("대상자를 찾을 수 없습니다")
+        req = None
+        pid, member_id = person_id, None
     today = config.today()
     note = rule_override_note.strip()
     created: list[Allocation] = []
@@ -279,7 +286,7 @@ def batch_confirm(s: Session, request_id: int, items: list[dict[str, Any]], rule
             if exp_ver is not None and int(exp_ver) != res.version and rid not in touched_resources:
                 raise AllocationError("다른 사용자가 이 자원을 변경했습니다. 카드를 다시 계산하세요",
                                       [{"code": "VERSION_CONFLICT", "message": "다른 사용자가 이 자원을 변경했습니다", "overridable": False}])
-            ev = evaluate_pair(ctx, request_id, rid)
+            ev = evaluate_pair(ctx, request_id, rid) if req is not None else evaluate_person_pair(ctx, pid, rid)
             violations = [v for v in ev["violations"] if v["code"] != "REQUEST_DRAFTED"]
             if qty > ctx.stock_left(rid) and not any(v["code"] == "NO_STOCK" for v in violations):
                 violations.append({"code": "NO_STOCK", "message": f"남은 재고({ctx.stock_left(rid)})보다 많습니다", "overridable": False})
@@ -288,11 +295,14 @@ def batch_confirm(s: Session, request_id: int, items: list[dict[str, Any]], rule
                 raise AllocationError(hard[0]["message"], violations)
             if violations and not note:
                 raise OverrideRequired("규칙 예외 사유가 필요합니다", violations)
+            breakdown = {"factors": ev["factors"], "contrib": ev["contrib"], "chips": ev["chips"],
+                         "category_match": ev["category_match"], "cosine": ev["cosine"], "version": config.SCORE_VERSION}
+            if req is None:
+                breakdown["mode"] = "general"
             a = Allocation(
-                resource_id=res.id, request_id=req.id, person_id=req.person_id, member_id=req.member_id, qty=qty,
+                resource_id=res.id, request_id=req.id if req else None, person_id=pid, member_id=member_id, qty=qty,
                 amount=qty * res.unit_price, status="confirmed", source="manual", score=ev["score"],
-                score_breakdown={"factors": ev["factors"], "contrib": ev["contrib"], "chips": ev["chips"],
-                                 "category_match": ev["category_match"], "cosine": ev["cosine"], "version": config.SCORE_VERSION},
+                score_breakdown=breakdown,
                 rule_override_note=note, violations=[v["code"] for v in violations],
                 month=month, allocate_date=today, confirmed_at=datetime.now(), created_by=actor, **_snapshot(res),
             )
@@ -300,11 +310,14 @@ def batch_confirm(s: Session, request_id: int, items: list[dict[str, Any]], rule
             s.flush()
             res.version += 1
             touched_resources.add(res.id)
-            ctx.add_done(req.person_id, res.type, today, a.amount, res.id, qty, month)
+            ctx.add_done(pid, res.type, today, a.amount, res.id, qty, month)
             created.append(a)
         recompute_resource_allocated(s, touched_resources)
-        sync_request_status(s, req)
-        audit.log(s, "allocation.commit", "allocation", None, after={"ids": [a.id for a in created], "conflicts": 0}, actor=actor)
+        if req is not None:
+            sync_request_status(s, req)
+        audit.log(s, "allocation.commit", "allocation", None,
+                  after={"ids": [a.id for a in created], "person_id": pid, "request_id": request_id, "conflicts": 0},
+                  actor=actor)
         s.flush()
     except Exception:
         s.rollback()

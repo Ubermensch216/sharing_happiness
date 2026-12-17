@@ -245,3 +245,46 @@ def test_board_persons_api_search_scoring_and_move(session):
         cm = c.post("/api/allocations/commit", json={"draft_ids": [moved["id"]]}).json()
         assert cm["confirmed"] == [moved["id"]]
     e.dispose()
+
+
+def test_intake_preview_and_batch_confirm_without_request(session):
+    """지원 상담 2단계(요청 내용·유형) 미입력 상태에서 대상자만으로 자원 조회·가중치 추천·즉시 배부 확정 검증."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
+    from app.db.session import init_db, make_engine
+    from app.main import create_app
+
+    e = make_engine(":memory:")
+    init_db(e)
+    sf = sessionmaker(bind=e, expire_on_commit=False)
+    app = create_app(session_factory=sf, start_ai=False, require_auth=False)
+    with TestClient(app) as c:
+        pid = c.post("/api/persons", json={"name": "김상담", "protection_class": "기초수급", "district": "가동"}).json()["id"]
+        r1 = c.post("/api/resources", json={"type": "MF", "category": "MF_RICE", "description": "쌀", "qty_total": 3}).json()["id"]
+        r2 = c.post("/api/resources", json={"type": "HS", "category": "HS_FUEL", "description": "난방유", "qty_total": 2}).json()["id"]
+
+        # 2단계 미입력(person_id 만 전달) 미리보기: 유형 불일치 없이 가중치 기반 점수·적격 산출
+        pv = c.post("/api/match/preview", json={"person_id": pid}).json()
+        assert pv["mode"] == "match" and pv["summary"]["eligible"] == 2
+        assert all(it["eligible"] and it["score"] > 0 for it in pv["items"])
+        assert all(all(ch["key"] in ("vulnerability", "fairness", "proximity") for ch in it["chips"]) for it in pv["items"])
+
+        # 요청 없이 person_id 로 다중 자원 즉시 일괄 확정
+        bc = c.post("/api/allocations/batch-confirm", json={
+            "person_id": pid,
+            "items": [{"resource_id": r1, "qty": 1}, {"resource_id": r2, "qty": 1}],
+        })
+        assert bc.status_code == 200, bc.text
+        data = bc.json()
+        assert len(data["confirmed"]) == 2
+        assert all(a["request_id"] is None and a["person_id"] == pid and a["status"] == "confirmed" for a in data["allocations"])
+
+        # 동일 유형 재확정 시 쿨다운 409 예외 사유 요구 → 사유 입력 시 통과
+        r3 = c.post("/api/resources", json={"type": "MF", "category": "MF_RAMEN", "description": "라면", "qty_total": 5}).json()["id"]
+        need_note = c.post("/api/allocations/batch-confirm", json={"person_id": pid, "items": [{"resource_id": r3, "qty": 1}]})
+        assert need_note.status_code == 409 and need_note.json()["code"] == "OVERRIDE_REQUIRED"
+        ok = c.post("/api/allocations/batch-confirm", json={
+            "person_id": pid, "items": [{"resource_id": r3, "qty": 1}], "rule_override_note": "창구 재량 추가 지원",
+        })
+        assert ok.status_code == 200 and len(ok.json()["confirmed"]) == 1
+    e.dispose()

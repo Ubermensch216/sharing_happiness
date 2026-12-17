@@ -7,7 +7,7 @@ import { Check, ClipboardCheck, Columns3, Icon, Plus, RotateCcw, Sparkles, Trian
 export interface CompletedState {
   personId: number
   personName: string
-  request: PersonCardData
+  request: PersonCardData | null
   mode: 'request_only' | 'confirm'
   allocations: AllocationData[]
   conflicts: string[]
@@ -39,7 +39,9 @@ export function IntakeCompletedBanner({
                 : `${completed.personName}님의 요청은 등록했지만 배부는 확정하지 못했습니다`)}
             </h2>
             <span className="chip" style={{ background: 'var(--surface)' }}>
-              요청 #{completed.request.id} · {REQUEST_STATUS_LABEL[completed.request.status] ?? completed.request.status}
+              {completed.request
+                ? `요청 #${completed.request.id} · ${REQUEST_STATUS_LABEL[completed.request.status] ?? completed.request.status}`
+                : '일반 배분 (요청 없음)'}
             </span>
           </div>
           <p className="text-xs" style={{ color: 'var(--muted)' }}>
@@ -89,7 +91,7 @@ export function IntakeCompletedBanner({
       )}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        {completed.mode === 'request_only' && (
+        {completed.mode === 'request_only' && completed.request && (
           <button type="button" className="btn btn-sm btn-sage" onClick={onMatchJustCreated}>
             <Icon as={Sparkles} size={14} />방금 등록한 요청에 자원 매칭하기
           </button>

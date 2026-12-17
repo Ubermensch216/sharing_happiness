@@ -4,7 +4,7 @@ import { ApiError, api } from '../../api'
 import { useUi } from '../../store'
 import { useTypeMeta } from '../../lib/useCodes'
 import type {
-  AllocationData, MatchPreviewItem, MatchPreviewResponse, PersonCardData, PersonSummary, RequestAiPreview, TypeCode,
+  AllocationData, MatchPreviewItem, MatchPreviewResponse, PersonCardData, PersonItem, PersonSummary, RequestAiPreview, TypeCode,
 } from '../../types'
 import { OverrideDialog } from '../../components/OverrideDialog'
 import { ArrowRight, Check, ClipboardPen, Icon, RotateCcw } from '../../components/icons'
@@ -119,7 +119,8 @@ export default function IntakePage() {
 
   const selectedList = useMemo(() => Array.from(selectedMap.values()), [selectedMap])
   const selectedTotalAmount = useMemo(() => selectedList.reduce((acc, s) => acc + s.item.resource.unit_price * s.qty, 0), [selectedList])
-  const hasRequest = activeRequest !== null || detail.trim().length > 0
+  const hasRequestInput = activeRequest !== null || detail.trim().length > 0 || Boolean(reqType) || aiPreview !== null
+  const hasRequest = hasRequestInput
 
   const invalidateAll = async () => {
     await Promise.all([
@@ -177,12 +178,14 @@ export default function IntakePage() {
     })
   }
 
-  const executeWorkflow = async (mode: 'request_only' | 'confirm', overrideNote = '') => {
-    if (!hasPerson) return ui.toast('error', '대상자를 먼저 조회하거나 신규 등록 정보를 입력하세요')
-    if (!activeRequest && !detail.trim()) return ui.toast('error', '요청 내용을 입력하세요')
+  const executeWorkflow = async (mode: 'request_only' | 'confirm', overrideNote = '', resolvedPersonId?: number) => {
+    const currentPersonId = resolvedPersonId ?? personId
+    const personReady = currentPersonId !== null || newPerson.name.trim().length > 0
+    if (!personReady) return ui.toast('error', '대상자를 먼저 조회하거나 신규 등록 정보를 입력하세요')
+    if (mode === 'request_only' && !hasRequestInput) return ui.toast('error', '요청 내용 또는 등록 유형을 입력하세요')
     if (mode !== 'request_only' && selectedList.length === 0) return ui.toast('error', '배정할 보유 자원을 하나 이상 선택하세요')
     const resolvedType = reqType || aiPreview?.type || selectedList[0]?.item.resource.type || ''
-    if (!activeRequest && !resolvedType) return ui.toast('error', '등록 유형을 선택하거나 AI 분석을 실행해 주세요')
+    if (mode === 'request_only' && !activeRequest && !resolvedType) return ui.toast('error', '등록 유형을 선택하거나 AI 분석을 실행해 주세요')
 
     if (mode !== 'request_only' && !overrideNote.trim()) {
       const preViolations: { code: string; message: string }[] = []
@@ -201,7 +204,7 @@ export default function IntakePage() {
         setPendingOverride({
           title: `${who}님 ← ${selectedList.map(s => `${s.item.resource.description} ×${s.qty}`).join(', ')}`,
           violations: preViolations,
-          run: async (note) => { setPendingOverride(null); await executeWorkflow(mode, note) },
+          run: async (note) => { setPendingOverride(null); await executeWorkflow(mode, note, currentPersonId ?? undefined) },
         })
         return
       }
@@ -209,12 +212,61 @@ export default function IntakePage() {
 
     setSubmitting(true)
     try {
+      // 2단계(요청) 미입력 상태에서의 즉시 배부 확정 → 일반 배분으로 처리
+      if (mode !== 'request_only' && !hasRequestInput) {
+        let pid = currentPersonId
+        let pname = summary?.person.name ?? newPerson.name.trim()
+        if (pid === null) {
+          const created = await api.post<PersonItem>('/api/persons', {
+            name: newPerson.name.trim(), gender: newPerson.gender, protection_class: newPerson.protection_class,
+            district: newPerson.district.trim(), birth_date: newPerson.birth_date || null,
+            phone: newPerson.phone.trim(), household_note: newPerson.household_note.trim(),
+          })
+          pid = created.id
+          pname = created.name
+          setPersonId(pid); setPersonMode('lookup')
+        }
+        const createdAllocs: AllocationData[] = []
+        const conflicts: string[] = []
+        try {
+          const res = await api.post<{ allocations: AllocationData[]; confirmed: number[] }>('/api/allocations/batch-confirm', {
+            person_id: pid,
+            items: selectedList.map(sel => ({
+              resource_id: sel.item.resource.id,
+              qty: sel.qty,
+              expected_version: sel.item.resource.version,
+            })),
+            rule_override_note: overrideNote,
+            month: ui.month,
+          })
+          createdAllocs.push(...res.allocations)
+        } catch (err) {
+          if (err instanceof ApiError && err.isOverride && !overrideNote.trim()) {
+            setPendingOverride({
+              title: `${pname}님 ← ${selectedList.map(s => `${s.item.resource.description} ×${s.qty}`).join(', ')}`,
+              violations: err.violations,
+              run: async (note) => { setPendingOverride(null); await executeWorkflow(mode, note, pid!) },
+            })
+            await invalidateAll()
+            return
+          }
+          conflicts.push((err as Error).message)
+        }
+        setCompleted({ personId: pid, personName: pname, request: null, mode, allocations: createdAllocs, conflicts })
+        const confCount = createdAllocs.filter(a => a.status === 'confirmed').length
+        if (confCount > 0) ui.toast('ok', `${pname}님에게 자원 ${confCount}건을 즉시 확정했습니다`)
+        conflicts.forEach(m => ui.toast('error', m))
+        setSelectedMap(new Map())
+        await invalidateAll()
+        return
+      }
+
       let req: PersonCardData
       if (activeRequest) {
         req = activeRequest
       } else {
         const payload: any = {
-          ...(personId !== null ? { person_id: personId } : {
+          ...(currentPersonId !== null ? { person_id: currentPersonId } : {
             person: {
               name: newPerson.name.trim(), gender: newPerson.gender, protection_class: newPerson.protection_class,
               district: newPerson.district.trim(), birth_date: newPerson.birth_date || null,
@@ -230,7 +282,7 @@ export default function IntakePage() {
           }
         }
         req = await api.post<PersonCardData>('/api/requests', payload)
-        if (personId === null) { setPersonId(req.person_id); setPersonMode('lookup') }
+        if (currentPersonId === null) { setPersonId(req.person_id); setPersonMode('lookup') }
       }
 
       const createdAllocs: AllocationData[] = []
@@ -254,7 +306,7 @@ export default function IntakePage() {
             setPendingOverride({
               title: `${req.name}님 ← ${selectedList.map(s => `${s.item.resource.description} ×${s.qty}`).join(', ')}`,
               violations: err.violations,
-              run: async (note) => { setPendingOverride(null); await executeWorkflow(mode, note) },
+              run: async (note) => { setPendingOverride(null); await executeWorkflow(mode, note, req.person_id) },
             })
             await invalidateAll()
             return
@@ -319,7 +371,7 @@ export default function IntakePage() {
             </li>
             <Icon as={ArrowRight} size={12} style={{ color: 'var(--muted)' }} />
             <li className="chip" style={hasRequest ? { background: 'var(--sage-soft)', color: 'var(--sage)', borderColor: 'transparent' } : undefined}>
-              {hasRequest ? <Icon as={Check} size={12} /> : '②'} 요청·AI분석
+              {hasRequest ? <Icon as={Check} size={12} /> : '②'} 요청·AI분석 (선택)
             </li>
             <Icon as={ArrowRight} size={12} style={{ color: 'var(--muted)' }} />
             <li className="chip" style={selectedList.length > 0 ? { background: 'var(--sage-soft)', color: 'var(--sage)', borderColor: 'transparent' } : undefined}>
@@ -335,8 +387,8 @@ export default function IntakePage() {
       {completed && (
         <IntakeCompletedBanner completed={completed} deliveringId={deliveringId}
           onDeliver={markDelivered} onClose={() => setCompleted(null)}
-          onMatchJustCreated={() => { setPersonId(completed.personId); setPersonMode('lookup'); setActiveRequestId(completed.request.id); setCompleted(null) }}
-          onGoBoard={() => ui.set({ page: 'board', focusRequest: completed.request.status === 'fulfilled' ? null : completed.request.id, selectedResource: null, filterType: '', filterProtection: '', filterTag: '', filterText: '' })}
+          onMatchJustCreated={() => { setPersonId(completed.personId); setPersonMode('lookup'); setActiveRequestId(completed.request?.id ?? null); setCompleted(null) }}
+          onGoBoard={() => ui.set({ page: 'board', focusRequest: !completed.request || completed.request.status === 'fulfilled' ? null : completed.request.id, selectedResource: null, filterType: '', filterProtection: '', filterTag: '', filterText: '' })}
           onAddAnotherRequest={resetRequestOnly} onResetAll={resetAll} />
       )}
 
@@ -365,10 +417,11 @@ export default function IntakePage() {
             onToggleSelect={toggleSelectResource} onChangeQty={changeResourceQty} />
 
           <IntakeDock personLabel={personLabel}
-            typeLabel={activeRequest ? `기존 요청 #${activeRequest.id}` : reqType ? getType(reqType).short : '유형 미선택'}
+            typeLabel={activeRequest ? `기존 요청 #${activeRequest.id}` : reqType ? getType(reqType).short : '일반 배분 (유형 미선택)'}
             hasType={Boolean(reqType || activeRequest)} activeRequest={activeRequest}
+            hasRequestInput={hasRequestInput}
             selectedList={selectedList} selectedTotalAmount={selectedTotalAmount}
-            submitting={submitting} canSubmit={hasPerson && (activeRequest !== null || detail.trim().length > 0)}
+            submitting={submitting} canRequestOnly={hasPerson && hasRequestInput} canConfirm={hasPerson}
             onExecute={mode => executeWorkflow(mode)} />
         </div>
       </div>

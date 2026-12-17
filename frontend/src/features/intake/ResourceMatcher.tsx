@@ -168,7 +168,7 @@ export function ResourceMatcher({
         </div>
       ) : hasPerson && !hasTypeFilter && !activeRequest ? (
         <div className="rounded-xl px-3 py-2 text-xs leading-relaxed" style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}>
-          <Icon as={Package} size={13} /> 대상자의 쿨다운·월 한도가 반영된 전체 보유 자원입니다. <b>2단계에서 등록 유형을 선택하거나 AI 분석</b>을 실행하면 해당 유형 중심으로 추천이 좁혀집니다.
+          <Icon as={Package} size={13} /> 대상자의 배분규칙(쿨다운·월 한도)과 점수 가중치가 반영된 전체 보유 자원입니다. <b>2단계 입력 없이 바로 자원을 선택해 배부 확정</b>하거나, 필요 시 2단계에서 유형·AI 분석으로 좁혀 볼 수 있습니다.
         </div>
       ) : !previewLoading && eligCount === 0 && totalCount > 0 ? (
         <div className="rounded-xl px-3 py-2 text-xs" style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}>
