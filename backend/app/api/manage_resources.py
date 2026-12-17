@@ -6,7 +6,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request as HttpRequest
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..codes import RESOURCE_COLORS, valid_color
@@ -67,9 +67,25 @@ def resources_list(type: str = "", q: str = "", only_free: bool = False, sort: s
         "id": Resource.id, "description": Resource.description, "donor": Donor.name,
         "qty": Resource.qty_allocated, "type": label_expr(Resource.type, type_names),
         "category": label_expr(Resource.category, cat_labels), "expires_at": Resource.expires_at,
+        "donated_at": Resource.donated_at,
     }, Resource.id.desc())
-    rows = db.scalars(stmt.offset((page - 1) * size).limit(size))
-    return page_out(total, [ser.resource_out(r, cat_labels=cat_labels) for r in rows], page, size)
+    rows = list(db.scalars(stmt.offset((page - 1) * size).limit(size)))
+    # 배부 완료 여부 표시용: 배부완료(전달) 수량과 받은 사람 수
+    stats: dict[int, tuple[int, int]] = {}
+    if rows:
+        for rid, delivered, people in db.execute(
+                select(Allocation.resource_id,
+                       func.sum(case((Allocation.status == "delivered", Allocation.qty), else_=0)),
+                       func.count(func.distinct(Allocation.person_id)))
+                .where(Allocation.resource_id.in_([r.id for r in rows]), Allocation.status.in_(("confirmed", "delivered")))
+                .group_by(Allocation.resource_id)):
+            stats[rid] = (int(delivered or 0), int(people or 0))
+    out = []
+    for r in rows:
+        item = ser.resource_out(r, cat_labels=cat_labels)
+        item["qty_delivered"], item["recipients"] = stats.get(r.id, (0, 0))
+        out.append(item)
+    return page_out(total, out, page, size)
 
 
 def _get_or_make_donor(db: Session, body: ResourceIn) -> int | None:

@@ -17,7 +17,7 @@ _ALLOC_SOURCE_LABELS = {"manual": "수동 배정", "ai": "AI 자동", "ai_modifi
 
 
 @router.get("/allocations")
-def allocations_list(status: str = "", month: str = "", person_id: int | None = None, type: str = "",
+def allocations_list(status: str = "", month: str = "", person_id: int | None = None, resource_id: int | None = None, type: str = "",
                      q: str = "", sort: str = "", order: str = "asc", page: int = 1, size: int = 50,
                      db: Session = Depends(get_db)):
     stmt = select(Allocation, Person).join(Person, Person.id == Allocation.person_id)
@@ -26,6 +26,8 @@ def allocations_list(status: str = "", month: str = "", person_id: int | None = 
         stmt = stmt.where(Allocation.month == month)
     if person_id:
         stmt = stmt.where(Allocation.person_id == person_id)
+    if resource_id:
+        stmt = stmt.where(Allocation.resource_id == resource_id)
     if type:
         stmt = stmt.where(Allocation.type == type)
     if q:
@@ -36,6 +38,7 @@ def allocations_list(status: str = "", month: str = "", person_id: int | None = 
         "qty": Allocation.qty, "amount": Allocation.amount,
         "status": label_expr(Allocation.status, _ALLOC_STATUS_LABELS),
         "source": label_expr(Allocation.source, _ALLOC_SOURCE_LABELS), "score": Allocation.score,
+        "date": Allocation.allocate_date,
     }, Allocation.id.desc())
     rows = db.execute(stmt.offset((page - 1) * size).limit(size)).all()
     return page_out(total, [ser.allocation_out(a, p) for a, p in rows], page, size)

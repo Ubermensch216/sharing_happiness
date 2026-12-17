@@ -91,6 +91,15 @@ def resource_out(r: Resource, ctx: MatchContext | None = None, cat_labels: dict[
     }
 
 
+def alloc_date(a: Allocation) -> str | None:
+    """배부 일자: 배부일 → 확정 시각 → 배분 월 순으로 있는 값을 쓴다(엑셀 이관분은 월만 있을 수 있음)."""
+    if a.allocate_date:
+        return a.allocate_date.isoformat()
+    if a.confirmed_at:
+        return a.confirmed_at.date().isoformat()
+    return a.month or None
+
+
 def allocation_out(a: Allocation, person: Person | None = None) -> dict:
     p = person or a.person
     return {
@@ -102,5 +111,5 @@ def allocation_out(a: Allocation, person: Person | None = None) -> dict:
         "qty": a.qty, "unit_price": a.unit_price, "amount": a.amount, "status": a.status, "source": a.source,
         "score": a.score, "chips": (a.score_breakdown or {}).get("chips", []), "reason_text": a.reason_text,
         "rule_override_note": a.rule_override_note, "violations": a.violations or [], "batch_id": a.batch_id,
-        "month": a.month, "allocate_date": d(a.allocate_date), "member_id": a.member_id,
+        "month": a.month, "allocate_date": d(a.allocate_date), "date": alloc_date(a), "member_id": a.member_id,
     }

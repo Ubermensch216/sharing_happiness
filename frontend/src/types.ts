@@ -9,6 +9,8 @@ export interface ResourceCardData {
   unit_price: number; qty_total: number; qty_allocated: number; qty_drafted: number; qty_remaining: number; qty_free: number
   expires_at: string | null; expiry_days: number | null; expiring_soon: boolean; expired: boolean
   version: number; ai_status: string; ai_category: string; ai_category_label?: string; review_reason: string; reviewed: boolean
+  /** 목록 API 전용: 기탁일, 배부완료(전달) 수량, 받은 사람 수 */
+  donated_at?: string | null; qty_delivered?: number; recipients?: number
 }
 
 export interface PersonCardData {
@@ -25,6 +27,8 @@ export interface AllocationData {
   qty: number; unit_price: number; amount: number; status: string; source: 'manual' | 'ai' | 'ai_modified' | 'import'
   score: number | null; chips: Chip[]; reason_text: string; rule_override_note: string; violations: string[]
   batch_id: number | null; month: string; allocate_date: string | null
+  /** 배부 일자(배부일 → 확정일 → 배분 월) */
+  date?: string | null; donor_name?: string
 }
 
 export interface Board {
@@ -83,6 +87,8 @@ export interface PersonItem {
   disability_type?: string; disability_grade?: string; mobile?: string; held_qualifications?: string
   /** '' = 지원 대상, 'dropped' = 명단 제외(자원 연계 제외) */
   roster_status?: string; dropped_at?: string | null; dropped_reason?: string
+  /** 목록 API 전용: 최근 배부 1건과 전체 배부 건수(확정·배부완료) */
+  last_allocation?: { date: string | null; description: string; qty: number; type: TypeCode } | null; allocation_count?: number
   /** 가구원이면 true. 대상자는 가구주('본인')뿐이고 가구원은 가구주 아래에 종속된다. */
   is_member?: boolean
   /** 대상자 목록에서 가구주 행 아래에 보여 줄 가구원 */

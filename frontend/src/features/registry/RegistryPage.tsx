@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs } from '../../api'
-import { STATUS_LABEL } from '../../design/tokens'
+import { STATUS_LABEL, resourceCode } from '../../design/tokens'
 import { rosterCodes } from '../../lib/roster'
 import { useTypeMeta } from '../../lib/useCodes'
 import { useUi } from '../../store'
@@ -10,6 +10,7 @@ import { Empty, Modal, Pager } from '../../components/ui'
 import { Icon, ClipboardPen, Package, Users, Truck, Download, Printer, Plus, Columns3, type LucideIcon } from '../../components/icons'
 import { ResourceForm } from './IntakeForms'
 import { AllotDialog } from './AllotDialog'
+import { HistoryDialog } from './HistoryDialog'
 import { PersonEditor, ResourceEditor } from './RegistryEditors'
 import { AllocationsTable, PersonsTable, RequestsTable, ResourcesTable } from './RegistryTables'
 
@@ -43,6 +44,7 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
   const [editRes, setEditRes] = useState<ResourceCardData | null>(null)
   const [addingRes, setAddingRes] = useState(false)
   const [allotId, setAllotId] = useState<number | null>(null)   // 입고 즉시 배분 창
+  const [history, setHistory] = useState<{ by: 'person' | 'resource'; id: number; title: string } | null>(null)   // 배부 내역 팝업
   const size = 30
   const [TitleIcon, title] = TITLES[tab]
 
@@ -170,9 +172,11 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
           {tab === 'allocations' && <p className="mb-3 text-sm" style={{ color: 'var(--muted)' }}>배부는 <button className="underline font-semibold" onClick={() => ui.set({ page: 'board' })}><Icon as={Columns3} size={14} /> 매칭 보드</button>에서 요청과 자원을 이어 만듭니다. 여기서는 확정된 배부를 완료·취소 처리하고 명단을 출력합니다.</p>}
 
           {items.length > 0 && (
-            tab === 'persons' ? <PersonsTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} onRequest={p => ui.set({ page: 'intake', intakeTab: 'new', intakePerson: p })} onEdit={setEditPerson} />
+            tab === 'persons' ? <PersonsTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} onRequest={p => ui.set({ page: 'intake', intakeTab: 'new', intakePerson: p })} onEdit={setEditPerson}
+              onHistory={p => setHistory({ by: 'person', id: p.id, title: `${p.name}님 배부 내역` })} />
               : tab === 'requests' ? <RequestsTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} />
-              : tab === 'resources' ? <ResourcesTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} onEdit={setEditRes} onAllot={r => setAllotId(r.id)} />
+              : tab === 'resources' ? <ResourcesTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} onEdit={setEditRes} onAllot={r => setAllotId(r.id)}
+              onHistory={r => setHistory({ by: 'resource', id: r.id, title: `${resourceCode(r.id)} ${r.description} · 받은 사람` })} />
               : <AllocationsTable items={items} sort={sort} order={order} onSort={toggleSort} act={act} />
           )}
           {list.isSuccess && items.length === 0 && (
@@ -184,6 +188,7 @@ export default function RegistryPage({ kind: tab }: { kind: ListTab }) {
           <Pager page={page} size={size} total={list.data?.total ?? 0} onPage={setPage} />
 
       {addingRes && <Modal title="자원 등록" wide="xl" onClose={() => setAddingRes(false)}><ResourceForm onSaved={r => { setAddingRes(false); if (r.qty_total > 0) setAllotId(r.id) }} /></Modal>}
+      {history && <HistoryDialog {...history} onClose={() => setHistory(null)} />}
       {allotId !== null && <AllotDialog resourceId={allotId} onClose={() => setAllotId(null)} />}
       {editPerson && <PersonEditor p={editPerson} onClose={() => setEditPerson(null)} onSaved={reload} />}
       {editRes && <ResourceEditor r={editRes} codes={codes} onClose={() => setEditRes(null)} onSaved={reload} />}

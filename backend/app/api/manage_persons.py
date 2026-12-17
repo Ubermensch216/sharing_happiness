@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..codes import normalize_gender, parse_rrn
 from ..db.models import Allocation, Person
 from ..matching import eligibility as el
-from ..matching.context import MatchContext
+from ..matching.context import DONE, MatchContext
 from ..services import audit, catalog
 from ..services import roster as roster_svc
 from ..services.roster import ROSTER_DROPPED, head_filter, household_head, household_members, is_member, member_filter
@@ -83,9 +83,22 @@ def persons(q: str = "", protection: str = "", district: str = "", gender: str =
         for m in db.scalars(select(Person).where(Person.head_rrn.in_(head_rrns), member_filter())
                             .order_by(Person.birth_date, Person.id)):
             by_head.setdefault(m.head_rrn, []).append(m)
+    # 목록에 보여 줄 최근 배부 1건과 전체 배부 건수(확정·배부완료)
+    ids = [p.id for p in rows]
+    last: dict[int, dict] = {}
+    counts: dict[int, int] = {}
+    if ids:
+        counts = dict(db.execute(select(Allocation.person_id, func.count()).where(
+            Allocation.person_id.in_(ids), Allocation.status.in_(DONE)).group_by(Allocation.person_id)).all())
+        for a in db.scalars(select(Allocation).where(Allocation.person_id.in_(ids), Allocation.status.in_(DONE))
+                            .order_by(Allocation.allocate_date.desc().nulls_last(), Allocation.id.desc())):
+            if a.person_id not in last:
+                last[a.person_id] = {"date": ser.alloc_date(a), "description": a.description, "qty": a.qty, "type": a.type}
     out = []
     for p in rows:
         item = ser.person_out(p, show_rrn)
+        item["last_allocation"] = last.get(p.id)
+        item["allocation_count"] = counts.get(p.id, 0)
         ms = [] if is_member(p) else by_head.get(p.head_rrn, [])
         item["members"] = [ser.member_out(m, show_rrn) for m in ms]
         out.append(item)

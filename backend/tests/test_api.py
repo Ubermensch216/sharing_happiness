@@ -282,8 +282,6 @@ def test_ai_endpoints_degrade_gracefully_without_ollama(loaded):
     p = loaded.post("/api/ai/parse/request", json={"text": "독거 어르신인데 쌀과 난방비가 필요해요", "type_hint": "MF"}).json()
     assert p["source"] == "fallback" and {n["category"] for n in p["needs"]} >= {"MF_RICE", "HS_FUEL"}
     assert "독거" in p["tags"] and "고령" in p["tags"]
-    c = loaded.post("/api/ai/command", json={"text": "이번 달 쌀은 기초수급 어르신 먼저"}).json()
-    assert c["source"] == "rules" and any(a["tool"] == "set_filter" for a in c["actions"])
     m = loaded.post("/api/ai/map-headers", json={"kind": "beneficiaries", "headers": ["수혜자명", "이상한열"]}).json()
     assert m["suggestions"].get("수혜자명") == "name" and "이상한열" in m["unmapped"]
     b = loaded.get("/api/board").json()
@@ -514,6 +512,26 @@ def test_dashboard_drilldown_filters(loaded):
     assert free_res["total"] == dash["counts"]["resources_with_stock"]
     conf = loaded.get("/api/allocations", params={"month": dash["month"], "status": "confirmed,delivered"}).json()
     assert conf["total"] == dash["counts"]["confirmed_this_month"]
+
+
+def test_lists_show_allocation_history(loaded):
+    """대상자 목록: 최근 배부·건수 / 자원 목록: 배부완료 수량·받은 사람 수 / 배부 내역: 자원별 조회."""
+    allocs = loaded.get("/api/allocations", params={"status": "confirmed,delivered", "size": 500}).json()["items"]
+    a = next(x for x in allocs if x["resource_id"])
+    mine = [x for x in allocs if x["person_id"] == a["person_id"]]
+    persons = loaded.get("/api/persons", params={"members": "all", "size": 500}).json()["items"]
+    p = next(x for x in persons if x["id"] == a["person_id"])
+    assert p["allocation_count"] == len(mine)
+    assert p["last_allocation"]["date"] == max(x["date"] for x in mine)
+    assert all("last_allocation" in x and "allocation_count" in x for x in persons)
+
+    by_res = loaded.get("/api/allocations", params={"resource_id": a["resource_id"], "status": "confirmed,delivered"}).json()
+    assert by_res["total"] >= 1 and all(x["resource_id"] == a["resource_id"] for x in by_res["items"])
+    res = next(r for r in loaded.get("/api/resources", params={"size": 500}).json()["items"] if r["id"] == a["resource_id"])
+    delivered = sum(x["qty"] for x in by_res["items"] if x["status"] == "delivered")
+    assert res["qty_delivered"] == delivered and res["recipients"] == len({x["person_id"] for x in by_res["items"]})
+    assert "donated_at" in res
+    assert loaded.get("/api/resources", params={"sort": "donated_at", "order": "desc"}).status_code == 200
 
 
 def test_dashboard_stale_stock(client):

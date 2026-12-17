@@ -49,13 +49,13 @@ interface CommonProps {
   act: (fn: () => Promise<unknown>, ok: string) => void
 }
 
-export function PersonsTable({ items, onRequest, onEdit, ...c }: CommonProps & {
-  items: PersonItem[]; onRequest: (p: PersonItem) => void; onEdit: (p: PersonItem) => void
+export function PersonsTable({ items, onRequest, onEdit, onHistory, ...c }: CommonProps & {
+  items: PersonItem[]; onRequest: (p: PersonItem) => void; onEdit: (p: PersonItem) => void; onHistory: (p: PersonItem) => void
 }) {
   return (
     <Table {...c} cols={[
       { label: '이름', sort: 'name' }, { label: '성별', sort: 'gender' }, { label: '생년월일', sort: 'birth_date' },
-      { label: '보호구분·자격분류·자격명', sort: 'qualification_class' }, { label: '관리행정동', sort: 'district' },
+      { label: '보호구분·자격분류·자격명', sort: 'qualification_class' }, { label: '관리행정동', sort: 'district' }, '최근 배부',
       '가구원(관계)', { label: '가구원수', sort: 'household_size' },
       { label: '장애', sort: 'disability_type' }, { label: '연락처', sort: 'mobile' }, { label: '메모', sort: 'household_note' }, '',
     ]}>
@@ -75,6 +75,13 @@ export function PersonsTable({ items, onRequest, onEdit, ...c }: CommonProps & {
             </td>
             <td className="min-w-48"><span className="flex flex-wrap items-center gap-1"><ProtChip value={p.protection_class} /><QualChips items={p.qualifications} cls={p.qualification_class} /></span></td>
             <td>{p.district}</td>
+            <td className="min-w-40">{p.last_allocation ? (
+              <button type="button" className="cursor-pointer text-left hover:underline" title="배부 받은 전체 내역 보기" onClick={() => onHistory(p)}>
+                <span className="whitespace-nowrap text-xs" style={{ color: 'var(--muted)' }}>{p.last_allocation.date}</span>
+                <span className="block"><TypeIcon type={p.last_allocation.type} size={13} /> {p.last_allocation.description}{p.last_allocation.qty > 1 && ` ×${p.last_allocation.qty}`}</span>
+                {(p.allocation_count ?? 0) > 1 && <span className="text-xs font-semibold" style={{ color: 'var(--sage)' }}>전체 {p.allocation_count}건 보기</span>}
+              </button>
+            ) : dash}</td>
             <td className="min-w-32">{p.is_member
               ? <span title="가구원은 대상자가 아닙니다">가구주 {p.head_name || '-'}<span className="ml-1 text-xs" style={{ color: 'var(--muted)' }}>({p.relation_to_head})</span></span>
               : p.members?.length
@@ -148,11 +155,23 @@ export function RequestsTable({ items, ...c }: CommonProps & { items: (PersonCar
   )
 }
 
-export function ResourcesTable({ items, onEdit, onAllot, ...c }: CommonProps & { items: ResourceCardData[]; onEdit: (r: ResourceCardData) => void; onAllot: (r: ResourceCardData) => void }) {
+/** 배부 완료 여부: 미배부 / 배부 중 / 전달 대기 / 배부 완료 */
+function allotState(r: ResourceCardData): { label: string; color?: string; title: string } {
+  const delivered = r.qty_delivered ?? 0
+  const waiting = r.qty_allocated - delivered
+  if (r.qty_allocated === 0) return { label: '미배부', color: 'var(--muted)', title: '아직 아무에게도 배부되지 않았습니다' }
+  if (r.qty_remaining > 0) return { label: '배부 중', title: `${r.qty_allocated}/${r.qty_total} 배부, ${r.qty_remaining} 남음` }
+  if (waiting > 0) return { label: '전달 대기', color: 'var(--warn)', title: `모두 배정했고 ${waiting}개는 아직 전달 전(배부완료 처리 전)입니다` }
+  return { label: '배부 완료', color: 'var(--sage)', title: '전량 배부완료 처리되었습니다' }
+}
+
+export function ResourcesTable({ items, onEdit, onAllot, onHistory, ...c }: CommonProps & {
+  items: ResourceCardData[]; onEdit: (r: ResourceCardData) => void; onAllot: (r: ResourceCardData) => void; onHistory: (r: ResourceCardData) => void
+}) {
   return (
     <Table {...c} cols={[
       { label: 'ID', sort: 'id' }, { label: '자원명', sort: 'description' },
-      { label: '기탁자', sort: 'donor' }, { label: '수량(배부/전체)', sort: 'qty' },
+      { label: '기탁자', sort: 'donor' }, { label: '기탁일', sort: 'donated_at' }, { label: '수량(배부/전체)', sort: 'qty' }, '배부 상태',
       { label: '유형', sort: 'type' }, { label: '분류', sort: 'category' },
       { label: '유통기한', sort: 'expires_at' }, '',
     ]}>
@@ -164,7 +183,16 @@ export function ResourcesTable({ items, onEdit, onAllot, ...c }: CommonProps & {
           </td>
           <td className="font-semibold">{r.description}{r.review_reason && !r.reviewed && <span className="chip ml-1" style={{ color: 'var(--warn)' }} title={r.review_reason}>검토</span>}</td>
           <td>{r.donor?.name ?? '-'}</td>
+          <td className="whitespace-nowrap">{r.donated_at ?? '-'}</td>
           <td>{r.qty_allocated} / {r.qty_total}</td>
+          <td className="whitespace-nowrap">{(() => {
+            const st = allotState(r)
+            return <>
+              <span className="chip" style={{ color: st.color, borderColor: st.color }} title={st.title}>{st.label}</span>
+              {(r.recipients ?? 0) > 0 && <button type="button" className="ml-1.5 cursor-pointer text-xs font-semibold hover:underline" style={{ color: 'var(--sage)' }}
+                title="이 자원을 받은 대상자 보기" onClick={() => onHistory(r)}>받은 사람 {r.recipients}명</button>}
+            </>
+          })()}</td>
           <td><TypeChip type={r.type} /></td>
           <td>{r.category_label}</td>
           <td>{r.expires_at ?? '-'}</td>
